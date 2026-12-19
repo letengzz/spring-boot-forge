@@ -185,6 +185,18 @@ templates/
 - 引擎渲染完成后自动校验：根 POM 的层模块、分组 POM 的子模块声明、`application/pom.xml` 的模块与外部依赖、模块目录与 POM 坐标、基础配置文件、生成回执 `generator.config.json`（含生成文件清单 `files`），以及渲染产物中不残留 `[=` / `[#` 模板标记
 - 预设有 `projectDefaults`（名称、groupId、版本、Java / Boot 版本）、`environmentDefaults`（端口）、`databaseDefaults`（H2）与冲突提示规则
 
+## 分支管理
+
+采用「主干开发 + Spring Boot 版本维护分支 + 短期特性分支」：
+
+| 分支 | 用途 |
+| --- | --- |
+| `main` | 默认分支与开发主干，跟随最新 Spring Boot 支持线（当前 `4.2.0`） |
+| `boot/<major.minor>` | Spring Boot 版本维护线，当前 `boot/4.2`，用于 `4.2.x` 的发布与补丁 |
+| `feat/*`、`fix/*`、`refactor/*`、`docs/*`、`chore/*` | 短期分支，从 `main` 切出，PR 合回后删除 |
+
+标签格式为 `v<生成器版本>-boot<Spring Boot 版本>`，如 `v0.1.0-boot4.2.0`。完整工作流、升级新 Spring Boot 版本的步骤与命令速查见 [`docs/branching.md`](docs/branching.md)。
+
 ## 骨架自带约定
 
 - record DTO + JSpecify 空安全 + 统一 `ApiResponse`
