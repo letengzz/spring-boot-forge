@@ -37,7 +37,7 @@ spring-boot-forge/
 │   ├── platform-api/             # 统一响应、错误码、领域异常（对外契约）
 │   ├── platform-common/          # 通用工具与约定
 │   ├── platform-core/            # 横切 web 约定、异常处理、运行时探针
-│   └── (可选) platform-security/ platform-auth/
+│   └── (可选，二选一) platform-security/ platform-auth/
 ├── business/                     # 业务中心
 │   ├── user-center/              # 用户领域
 │   └── product-center/           # 商品领域
@@ -80,12 +80,11 @@ curl http://localhost:8081/api/m/products
 | 分组 | 选项 | 落盘位置 | 归属层 | 说明 |
 | --- | --- | --- | --- | --- |
 | 缓存 | none / **Redis** | `integration/cache-redis` | integration | `spring-boot-starter-data-redis`，含 `StringRedisTemplate` 示例 |
-| 安全框架 | none / **Spring Security** | `platform/platform-security` | platform | Boot 4 的 `spring-boot-starter-security`，最小 `SecurityFilterChain` |
-| 认证方案 | none / **Sa-Token** | `platform/platform-auth` | platform | `sa-token-spring-boot4-starter` 1.46.0（1.45+ 才支持 Boot 4） |
+| 安全认证 | none / **Spring Security** / **Sa-Token** | `platform/platform-security` 或 `platform/platform-auth` | platform | 单选互斥，只会落盘其中一个；Security 用最小 `SecurityFilterChain`，Sa-Token 用 `sa-token-spring-boot4-starter` 1.46.0 |
 | 持久化 | none / **JDBC** / **JPA** / **MyBatis-Plus** | `integration/persistence-*` | integration | H2 内存库开箱可跑；MP 用 `mybatis-plus-spring-boot4-starter` 3.5.19 |
 | 基础配置 | 环境分层 / CORS / OpenAPI / 结构化日志 | 两个 `application/*` | application | 多选；OpenAPI 用 springdoc 3.1.1（2.x 不兼容 Boot 4） |
 
-向导会提示冲突规则（例如同时勾选 Spring Security 与 Sa-Token），但不会替你做决定。
+Spring Security 与 Sa-Token 属于同一组互斥单选，不会同时落盘；旧选择文件里的 `auth` 字段仍可导入，会映射到 `security`。
 
 ## 初始化引擎（CLI）
 
@@ -108,8 +107,7 @@ curl http://localhost:8081/api/m/products
 ```json
 {
   "cache": "redis",
-  "security": "none",
-  "auth": "sa-token",
+  "security": "sa-token",
   "persistence": "jpa",
   "foundation": ["env-config", "cors", "openapi", "structured-logging"]
 }

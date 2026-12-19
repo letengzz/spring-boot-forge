@@ -78,10 +78,20 @@ public final class WizardEngine {
         }
         if (raw != null) {
             for (String key : raw.keySet()) {
-                if (!index.containsKey(key)) {
+                if (!index.containsKey(key) && !"auth".equals(key)) {
                     throw new IllegalArgumentException("未知分组：" + key);
                 }
             }
+        }
+
+        // Old selection files had a separate "auth" group. Keep them importable
+        // by treating "auth" as an alias of "security"; an explicit non-none
+        // "security" choice always wins.
+        Object security = raw == null ? null : raw.get("security");
+        Object legacyAuth = raw == null ? null : raw.get("auth");
+        if (legacyAuth instanceof String value && !"none".equals(value)
+                && (security == null || "none".equals(security))) {
+            security = value;
         }
 
         Map<String, Object> out = new LinkedHashMap<>();
@@ -90,7 +100,9 @@ public final class WizardEngine {
             for (Option option : group.options()) {
                 allowed.add(option.value());
             }
-            Object provided = raw == null ? null : raw.get(group.key());
+            Object provided = "security".equals(group.key())
+                    ? security
+                    : (raw == null ? null : raw.get(group.key()));
             Object value = provided == null ? group.defaultValue() : provided;
 
             if (group.multiple()) {

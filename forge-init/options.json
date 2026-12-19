@@ -30,15 +30,15 @@
     },
     {
       "key": "security",
-      "label": "安全框架",
+      "label": "安全认证",
       "multiple": false,
       "default": "none",
-      "desc": "Spring Security 7。落盘 platform/platform-security。与 Sa-Token 同时选中会给出冲突提示（过滤器链叠加）。",
+      "desc": "三选一：不启用 / Spring Security / Sa-Token。两者互斥，不会同时落盘；分别对应 platform/platform-security 与 platform/platform-auth。",
       "options": [
         {
           "value": "none",
           "label": "不启用",
-          "desc": "不引入安全框架",
+          "desc": "不引入安全认证框架",
           "module": null,
           "deps": [],
           "config": ""
@@ -52,28 +52,11 @@
             { "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security" }
           ],
           "config": "logging:\n  level:\n    org.springframework.security: INFO"
-        }
-      ]
-    },
-    {
-      "key": "auth",
-      "label": "认证方案",
-      "multiple": false,
-      "default": "none",
-      "desc": "Sa-Token 1.46.0 起官方支持 Spring Boot 4，落盘 platform/platform-auth。",
-      "options": [
-        {
-          "value": "none",
-          "label": "不启用",
-          "desc": "不引入认证框架",
-          "module": null,
-          "deps": [],
-          "config": ""
         },
         {
           "value": "sa-token",
           "label": "Sa-Token",
-          "desc": "cn.dev33:sa-token-spring-boot4-starter:1.46.0，落盘 platform/platform-auth",
+          "desc": "sa-token-spring-boot4-starter 1.46.0（官方支持 Boot 4），注解驱动，落盘 platform/platform-auth",
           "module": "platform/platform-auth",
           "deps": [
             { "groupId": "cn.dev33", "artifactId": "sa-token-spring-boot4-starter", "version": "1.46.0" }
@@ -192,12 +175,7 @@
   ],
   "rules": [
     {
-      "when": { "security": "spring-security", "auth": "sa-token" },
-      "level": "warn",
-      "message": "同时启用 Spring Security 与 Sa-Token 会叠加两套过滤器链，通常只需其一。如确需共存，请自行调整过滤器顺序。"
-    },
-    {
-      "when": { "persistence": "jpa", "auth": "sa-token" },
+      "when": { "persistence": "jpa", "security": "sa-token" },
       "level": "info",
       "message": "Sa-Token 的会话默认存内存；多实例部署时建议再选 Redis 并接入 sa-token-redis 插件。"
     }
