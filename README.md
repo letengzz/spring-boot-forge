@@ -1,17 +1,13 @@
 # spring-boot-forge
 
-🔨 参照 [nuxt-shuttle](https://github.com/) 的**自举式模板**思路，用 Spring Boot 4 实现的分层模块化骨架：
-启动向导 → 浏览器点选模块 → 初始化引擎改写配置、落盘模块、移除向导自身 → 交付一份干净的普通 Spring Boot 工程。
+Spring Boot 4 分层模块化骨架 + 基于 **FreeMarker** 的独立项目生成器。
+
+仓库本身是一个可构建的四层骨架示例（`platform / business / integration / application`），
+`generator/` 模块读取候选清单与选择文件，用 FreeMarker 模板渲染出一份完整、干净、可独立构建的新工程。
 
 ```
-克隆 → mvn install → 启动向导 → 网页点选 → 初始化 → 得到自己的分层工程
+克隆 → 构建 generator → 选择模块（CLI / selection.json / 交互问答）→ FreeMarker 渲染 → 得到自己的分层工程
 ```
-
-## 为什么是自举而不是生成器
-
-和 nuxt-shuttle 一样：**把复杂度从「产物」挪到「一次性初始化过程」**。产物里没有选择页、没有向导 API、
-没有候选清单，只有一个任何人都能接手的 Maven 多模块 Spring Boot 工程。引擎本身（`forge-init`）保留，
-可重复执行 `--check` 漂移检测与 `--rollback` 回滚。
 
 ## 技术栈
 
@@ -25,32 +21,35 @@
 | 空安全 | JSpecify `@NullMarked` / `@Nullable` |
 | 测试 | JUnit 6、MockMvcTester、RestTestClient、`@MockitoBean` |
 | 可观测性 | Actuator + OpenTelemetry |
+| 生成器 | FreeMarker 2.3.35（模板引擎）+ Jackson 3 + Maven Shade（可执行 jar） |
 
 ## 目录结构
 
-先按**职责分组**，组内再细分。每一层都是一个聚合 POM，交付形态是两个可独立运行的应用。
-
 ```
 spring-boot-forge/
-├── pom.xml                       # 父 POM：TEMPLATE:MODULES / TEMPLATE:DEPENDENCIES 区间
+├── pom.xml                       # 父 POM（四层骨架，同时聚合 generator 模块）
 ├── platform/                     # 平台基础
 │   ├── platform-api/             # 统一响应、错误码、领域异常（对外契约）
 │   ├── platform-common/          # 通用工具与约定
-│   ├── platform-core/            # 横切 web 约定、异常处理、运行时探针
-│   └── (可选，二选一) platform-security/ platform-auth/
+│   └── platform-core/            # 横切 web 约定、异常处理、运行时探针
 ├── business/                     # 业务中心
 │   ├── user-center/              # 用户领域
 │   └── product-center/           # 商品领域
 ├── integration/                  # 外部集成
 │   ├── third-party-api/          # Spring 7 声明式 HTTP 客户端 (@HttpExchange)
-│   ├── message-queue/            # 事件发布抽象，默认日志实现
-│   └── (可选) cache-redis/ persistence-jdbc/ persistence-jpa/ persistence-mybatis-plus/ persistence-mybatis-flex/
-├── application/                  # 交付形态（共享依赖与 marker）
+│   └── message-queue/            # 事件发布抽象，默认日志实现
+├── application/                  # 交付形态
 │   ├── admin-web/                # 管理后台 Web API，完整字段 + API 版本控制
 │   └── mobile-api/               # 移动端精简 API，只暴露摘要
-├── forge-init/                   # 保留：初始化引擎、options.json 候选清单、CLI
-├── forge-wizard/                 # 引导区：浏览器选择页 + 受限本地 API（初始化后删除）
-├── forge-templates/              # 保留：模块与文件模板（引擎按选择复制）
+├── generator/                    # 独立生成器模块（不继承骨架父 POM）
+│   ├── pom.xml
+│   ├── src/main/java/io/github/letengzz/forge/generator/
+│   │   ├── GeneratorCli.java     # 命令行入口：--selection / --defaults / 交互问答 / --list
+│   │   ├── GeneratorEngine.java  # 选择归一化、坐标解析、模板收集、FreeMarker 渲染、产物校验
+│   │   └── GeneratorModel.java   # record 数据契约
+│   └── src/main/resources/
+│       ├── options.json          # 候选清单、默认坐标、默认端口与数据源、规则
+│       └── templates/            # FreeMarker 模板树（见下文）
 └── README.md
 ```
 
@@ -59,63 +58,50 @@ spring-boot-forge/
 ## 快速开始
 
 ```bash
-./mvnw clean install -DskipTests            # 先把向导依赖装到本地仓库
-./mvnw -pl forge-wizard spring-boot:run     # 启动向导
-# 打开 http://localhost:9090 → 点选模块 → 预览变更 → 初始化项目
-```
+# 1) 构建生成器（根目录构建会一并编译四层骨架与 generator 测试）
+./mvnw -pl generator clean package
 
-初始化完成后：
+# 2) 生成项目：默认配置 / 选择文件 / 交互问答 三选一
+java -jar generator/target/forge-generator.jar --defaults --out ../my-app
+java -jar generator/target/forge-generator.jar --selection sel.json --out ../my-app
+java -jar generator/target/forge-generator.jar --out ../my-app
 
-```bash
+# 3) 构建生成的工程
+cd ../my-app
 ./mvnw clean verify
 ./mvnw -pl application/admin-web spring-boot:run
-curl http://localhost:8080/api/system/thread   # 确认虚拟线程生效
-# 另一个交付形态
-./mvnw -pl application/mobile-api spring-boot:run -Dspring-boot.run.arguments=--server.port=8081
-curl http://localhost:8081/api/m/products
+./mvnw -pl application/mobile-api spring-boot:run
 ```
 
-## 可选模块
+生成器 `--help` 列出全部参数；`--list` 打印候选清单。
 
-| 分组 | 选项 | 落盘位置 | 归属层 | 说明 |
-| --- | --- | --- | --- | --- |
-| 缓存 | none / **Redis** | `integration/cache-redis` | integration | `spring-boot-starter-data-redis`，含 `StringRedisTemplate` 示例 |
-| 安全认证 | none / **Spring Security** / **Sa-Token** | `platform/platform-security` 或 `platform/platform-auth` | platform | 单选互斥，只会落盘其中一个；Security 用最小 `SecurityFilterChain`，Sa-Token 用 `sa-token-spring-boot4-starter` 1.46.0 |
-| 持久化 | none / **JDBC** / **JPA** / **MyBatis-Plus** / **MyBatis-Flex** | `integration/persistence-*` | integration | H2 内存库开箱可跑；MP 用 `mybatis-plus-spring-boot4-starter` 3.5.19，Flex 用 `mybatis-flex-spring-boot4-starter` 1.11.8 |
-| 基础配置 | 环境分层 / CORS / OpenAPI / 结构化日志 | 两个 `application/*` | application | 多选；`env-config` 可按 dev/prod 填端口与数据库；OpenAPI 用 springdoc 3.1.1 |
+### 命令行参数
 
-Spring Security 与 Sa-Token 属于同一组互斥单选，不会同时落盘；旧选择文件里的 `auth` 字段仍可导入，会映射到 `security`。
+| 参数 | 说明 |
+| --- | --- |
+| `--selection <file>` | 选择文件（JSON）；缺省进入交互问答 |
+| `--defaults` | 无选择文件时使用全部默认值，不进入交互 |
+| `--out <dir>` | 输出目录（默认 `./<项目名>`）；非空目录需 `--force` |
+| `--project <name>` | 项目名，默认 `forge`（根 artifactId 为 `<name>-parent`） |
+| `--group <groupId>` | groupId，默认 `io.github.letengzz` |
+| `--package <pkg>` | 基础包名，默认 `<groupId>.<项目名规范化>`（如 `io.github.letengzz.forge`） |
+| `--version <ver>` | 项目版本，默认 `0.0.1-SNAPSHOT` |
+| `--java <ver>` / `--boot <ver>` | Java 版本（25）/ Spring Boot 版本（4.2.0） |
+| `--force` | 输出目录非空时覆盖同名文件 |
+| `--dry-run` | 只打印计划与待生成文件，不写磁盘 |
+| `--list` / `--help` | 候选清单 / 帮助 |
 
-### 按环境配置
+优先级：命令行参数 > `selection.json` 的 `project` 段 > `options.json` 默认值。
 
-勾选基础配置里的「环境分层配置」后，向导会显示 dev / prod 两个标签页：
-
-- **端口**：`admin-web` 与 `mobile-api` 各自独立，默认 8080 / 8081，可分别改成 1–65535 的任意值
-- **数据库**：只有选中持久化框架时才出现输入框，可填 URL / 用户名 / 密码 / 驱动类；留空则用 `options.json` 里的 H2 默认值
-- 结果写入两个应用各自的 `application-dev.yml` / `application-prod.yml` 的 `TEMPLATE:ENV_CONFIG` 区间；未勾选 `env-config` 时不落盘这些文件
-
-旧选择文件没有 `environments` 字段时，引擎自动补默认端口与默认数据库，行为保持不变。
-
-## 初始化引擎（CLI）
-
-引擎不依赖向导，可在初始化前后都运行：
-
-```bash
-# 预演，不写任何文件
-./mvnw -q -pl forge-init exec:java -Dexec.args="--selection sel.json --dry-run"
-
-# 真正执行
-./mvnw -q -pl forge-init exec:java -Dexec.args="--selection sel.json"
-
-# 漂移检测 / 回滚
-./mvnw -q -pl forge-init exec:java -Dexec.args="--check"
-./mvnw -q -pl forge-init exec:java -Dexec.args="--rollback"
-```
-
-`sel.json` 示例：
+### 选择文件示例
 
 ```json
 {
+  "project": {
+    "name": "demo-app",
+    "groupId": "com.example",
+    "package": "com.example.demoapp"
+  },
   "cache": "redis",
   "security": "sa-token",
   "persistence": "jpa",
@@ -133,32 +119,45 @@ Spring Security 与 Sa-Token 属于同一组互斥单选，不会同时落盘；
 }
 ```
 
-向导的「导出选择文件」会生成同样格式的 `selection.json`，可用「导入选择文件」读回；导入时按候选清单校验，
-非法值直接 400 拒绝。
+旧选择文件里的 `auth` 字段仍可导入，会映射到 `security`。非法选项、未知分组、越界端口会在生成前被拒绝。
 
-## 初始化做了什么
+## 可选模块
 
-| 阶段 | 名称 | 输出 |
-| --- | --- | --- |
-| 1 | `plan` | 校验选择 → 归一化排序 → 规则提示 → 变更计划（不写盘） |
-| 2 | `snapshot` | `.init-backup/<timestamp>/` 完整副本（排除 `.git` / `target`） |
-| 3 | `apply` | 改写 marker 区间、按选择落盘分层模块与文件、删除 `forge-wizard/`、写回执与锁 |
-| 4 | `verify` | 含环境配置的全部断言：四层区间、两个分组区间、应用依赖区间、两个应用配置、模块目录、模板文件、环境配置区间、向导移除、回执 |
+| 分组 | 选项 | 生成位置 | 归属层 | 说明 |
+| --- | --- | --- | --- | --- |
+| 缓存 | none / **Redis** | `integration/cache-redis` | integration | `spring-boot-starter-data-redis`，含 `StringRedisTemplate` 示例 |
+| 安全认证 | none / **Spring Security** / **Sa-Token** | `platform/platform-security` 或 `platform/platform-auth` | platform | 单选互斥，只会生成其中一个；Security 用最小 `SecurityFilterChain`，Sa-Token 用 `sa-token-spring-boot4-starter` 1.46.0 |
+| 持久化 | none / **JDBC** / **JPA** / **MyBatis-Plus** / **MyBatis-Flex** | `integration/persistence-*` | integration | H2 内存库开箱可跑；MP 用 `mybatis-plus-spring-boot4-starter` 3.5.19，Flex 用 `mybatis-flex-spring-boot4-starter` 1.11.8 |
+| 基础配置 | 环境分层 / CORS / OpenAPI / 结构化日志 | 两个 `application/*` | application | 多选；`env-config` 按 dev/prod 写端口与数据库；OpenAPI 用 springdoc 3.1.1 |
 
-模板文件用成对 marker 圈出可写区间，**区间外的手写区逐字节不动**：
+### 按环境配置
 
-- `pom.xml`：`TEMPLATE:MODULES`、`TEMPLATE:DEPENDENCIES`
-- `platform/pom.xml` / `integration/pom.xml`：`TEMPLATE:GROUP_MODULES`
-- `application/pom.xml`：`TEMPLATE:APP_DEPENDENCIES`（两个交付应用继承）
-- `application/admin-web/.../application.yml`、`application/mobile-api/.../application.yml`：`TEMPLATE:MODULE_CONFIG`
+- 勾选基础配置里的 `env-config` 后，两个交付应用各生成 `application-dev.yml` / `application-prod.yml`
+- **端口**：`admin-web` 与 `mobile-api` 各自独立，默认 8080 / 8081，可分别改成 1–65535
+- **数据库**：只有选中持久化框架时才写 `datasource` 段（URL / 用户名 / 密码 / 驱动），留空用 `options.json` 的 H2 默认值
+- 未勾选 `env-config` 时不生成这些文件；未选持久化时不会写 `datasource`
 
-## 五道安全闸
+## FreeMarker 模板
 
-1. 向导端口默认只监听本地（127.0.0.1）
-2. 本地来源校验：拿得到地址且非回环 → 403
-3. 进程级随机令牌：服务启动时生成，只注入到渲染页，API 需带 `X-Forge-Token`
-4. 单次初始化锁：`template.init.lock` 存在即拒绝再次执行
-5. 无任意路径：所有目标路径来自 `options.json` 白名单，不接受用户传路径
+模板位于 `generator/src/main/resources/templates/`：
+
+```
+templates/
+├── project/       # 每次都会生成：四层骨架（POM、Java 源码、测试、application.yml、README、.gitignore）
+├── modules/       # 按模块路径生成：platform/platform-security、platform/platform-auth、
+│                  # integration/cache-redis、integration/persistence-{jdbc,jpa,mybatis-plus,mybatis-flex}
+├── foundations/   # 按基础配置项生成：env-config（4 份环境 yml）、cors（2 份 CorsConfig）、openapi（1 份 OpenApiConfig）
+└── wrapper/       # 原样复制：mvnw、mvnw.cmd、.mvn/wrapper/*
+```
+
+约定：
+
+- 需要渲染的文件统一以 **`.ftl`** 结尾，输出时去掉后缀；其余文件按字节原样复制
+- 路径中的 `__PKG__` 会替换为基础包名对应的目录（如 `com/example/demoapp`）
+- 模板指令采用**方括号语法**：插值 `[=expr]`、条件 `[#if ...]`、循环 `[#list ... as item]`
+  - 这样 Spring 占位符 `${REDIS_HOST:localhost}`、`${forge.cors.allowed-origins:...}` 与 Maven 属性 `${project.groupId}`、`${project.version}` 都能原样保留，无需转义
+- 引擎渲染完成后自动校验：根 POM 的层模块、分组 POM 的子模块声明、`application/pom.xml` 的模块与外部依赖、模块目录与 POM 坐标、基础配置文件、生成回执 `generator.config.json`
+- 预设有 `projectDefaults`（名称、groupId、版本、Java / Boot 版本）、`environmentDefaults`（端口）、`databaseDefaults`（H2）与冲突提示规则
 
 ## 骨架自带约定
 

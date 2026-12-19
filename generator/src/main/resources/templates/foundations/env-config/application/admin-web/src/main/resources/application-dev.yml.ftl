@@ -1,0 +1,22 @@
+logging:
+  level:
+    [=basePackage]: DEBUG
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: '*'
+
+server:
+  port: [=environments.dev.ports['admin-web']]
+spring:
+  application:
+    name: admin-web-dev
+[#if environments.dev.datasource??]
+  datasource:
+    url: "[=environments.dev.datasource.url?json_string]"
+    username: "[=environments.dev.datasource.username?json_string]"
+    password: "[=environments.dev.datasource.password?json_string]"
+    driver-class-name: "[=environments.dev.datasource.driver?json_string]"
+[/#if]

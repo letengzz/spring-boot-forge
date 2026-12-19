@@ -18,8 +18,5 @@
     <modules>
         <module>third-party-api</module>
         <module>message-queue</module>
-        <!-- >>> TEMPLATE:GROUP_MODULES -->
-        <!-- 可选集成模块由引导器登记（如 cache-redis / persistence-jdbc） -->
-        <!-- <<< TEMPLATE:GROUP_MODULES -->
     </modules>
 </project>

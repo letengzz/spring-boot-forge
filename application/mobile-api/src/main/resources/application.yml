@@ -20,7 +20,3 @@ management:
 logging:
   level:
     io.github.letengzz: INFO
-
-# >>> TEMPLATE:MODULE_CONFIG
-# 选中模块后，引导器在此写入各模块的默认配置（可手工覆盖）
-# <<< TEMPLATE:MODULE_CONFIG

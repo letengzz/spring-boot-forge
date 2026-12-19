@@ -1,0 +1,299 @@
+package io.github.letengzz.forge.generator;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.letengzz.forge.generator.GeneratorModel.GenerateResult;
+import io.github.letengzz.forge.generator.GeneratorModel.Options;
+import io.github.letengzz.forge.generator.GeneratorModel.Project;
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class GeneratorEngineTest {
+
+    private static Options options() throws IOException {
+        return GeneratorEngine.loadOptions();
+    }
+
+    private static Map<String, Object> selection(String json) throws IOException {
+        return new tools.jackson.databind.json.JsonMapper().readValue(json, Map.class);
+    }
+
+    private static List<String> textFiles(Path root) throws IOException {
+        try (Stream<Path> stream = Files.walk(root)) {
+            return stream.filter(Files::isRegularFile)
+                    .filter(path -> {
+                        String name = path.getFileName().toString();
+                        return name.endsWith(".java") || name.endsWith(".xml")
+                                || name.endsWith(".yml") || name.endsWith(".md");
+                    })
+                    .map(path -> root.relativize(path).toString().replace('\\', '/'))
+                    .sorted()
+                    .toList();
+        }
+    }
+
+    private static String read(Path root, String relative) throws IOException {
+        return Files.readString(root.resolve(relative));
+    }
+
+    @Test
+    void normalizeAppliesDefaultsAndValidates() throws IOException {
+        Options options = options();
+        Map<String, Object> normalized = GeneratorEngine.normalize(options, Map.of());
+
+        assertEquals("none", normalized.get("cache"));
+        assertEquals("none", normalized.get("security"));
+        assertEquals("none", normalized.get("persistence"));
+        assertEquals(List.of("env-config", "cors"), normalized.get("foundation"));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> environments = (Map<String, Object>) normalized.get("environments");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> dev = (Map<String, Object>) environments.get("dev");
+        @SuppressWarnings("unchecked")
+        Map<String, Integer> ports = (Map<String, Integer>) dev.get("ports");
+        assertEquals(8080, ports.get("admin-web"));
+        assertEquals(8081, ports.get("mobile-api"));
+        assertFalse(dev.containsKey("datasource"), "no persistence -> no datasource");
+
+        // legacy auth field maps to security
+        Map<String, Object> legacy = GeneratorEngine.normalize(options, Map.of("auth", "sa-token"));
+        assertEquals("sa-token", legacy.get("security"));
+
+        // multi-select is sorted into whitelist order and deduplicated
+        Map<String, Object> multi = GeneratorEngine.normalize(options,
+                Map.of("foundation", List.of("structured-logging", "cors", "cors")));
+        assertEquals(List.of("cors", "structured-logging"), multi.get("foundation"));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> GeneratorEngine.normalize(options, Map.of("security", "spring-security+sa-token")));
+        assertThrows(IllegalArgumentException.class,
+                () -> GeneratorEngine.normalize(options, Map.of("persistence", List.of("jpa"))));
+        assertThrows(IllegalArgumentException.class,
+                () -> GeneratorEngine.normalize(options, Map.of("unknown", "x")));
+        assertThrows(IllegalArgumentException.class,
+                () -> GeneratorEngine.normalize(options,
+                        Map.of("environments", Map.of("dev", Map.of("ports", Map.of("admin-web", 70000))))));
+    }
+
+    @Test
+    void resolveProjectDerivesPackageAndAppliesOverrides() throws IOException {
+        Options options = options();
+        Project defaults = GeneratorEngine.resolveProject(options, Map.of(), Map.of());
+        assertEquals("forge", defaults.name());
+        assertEquals("io.github.letengzz", defaults.groupId());
+        assertEquals("io.github.letengzz.forge", defaults.basePackage());
+
+        Project custom = GeneratorEngine.resolveProject(options, Map.of(), Map.of(
+                "name", "demo-app", "groupId", "com.example"));
+        assertEquals("com.example.demoapp", custom.basePackage());
+
+        Project explicit = GeneratorEngine.resolveProject(options,
+                Map.of("project", Map.of("name", "shop", "groupId", "com.acme", "package", "com.acme.shop.api")),
+                Map.of("version", "1.2.3"));
+        assertEquals("com.acme.shop.api", explicit.basePackage());
+        assertEquals("1.2.3", explicit.version());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> GeneratorEngine.resolveProject(options, Map.of(),
+                        Map.of("basePackage", "9bad.package")));
+    }
+
+    @Test
+    void generateFullCombination(@TempDir Path tempDir) throws IOException {
+        Options options = options();
+        Map<String, Object> raw = selection("""
+                {
+                  "cache": "redis",
+                  "security": "sa-token",
+                  "persistence": "jpa",
+                  "foundation": ["env-config", "cors", "openapi", "structured-logging"],
+                  "environments": {
+                    "dev": {
+                      "ports": {"admin-web": 18090, "mobile-api": 18091},
+                      "datasource": {"url": "jdbc:h2:mem:devdb;DB_CLOSE_DELAY=-1",
+                                      "username": "devuser", "password": "devpass"}
+                    }
+                  }
+                }
+                """);
+        Map<String, Object> normalized = GeneratorEngine.normalize(options, raw);
+        Project project = GeneratorEngine.resolveProject(options, raw, Map.of());
+        Path out = tempDir.resolve("full");
+
+        GenerateResult result = GeneratorEngine.generate(project, options, normalized, out, false, false);
+        assertTrue(result.ok(), () -> "generation failed: " + result.error());
+
+        String rootPom = read(out, "pom.xml");
+        assertTrue(rootPom.contains("<artifactId>forge-parent</artifactId>"));
+        assertTrue(rootPom.contains("<module>platform</module>"));
+        assertTrue(rootPom.contains("<artifactId>cache-redis</artifactId>"));
+        assertTrue(read(out, "platform/pom.xml").contains("<module>platform-auth</module>"));
+        assertTrue(read(out, "integration/pom.xml").contains("<module>cache-redis</module>"));
+        String appPom = read(out, "application/pom.xml");
+        assertTrue(appPom.contains("<artifactId>cache-redis</artifactId>"));
+        assertTrue(appPom.contains("<artifactId>platform-auth</artifactId>"));
+        assertTrue(appPom.contains("<artifactId>persistence-jpa</artifactId>"));
+        assertTrue(appPom.contains("<artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>"));
+        assertTrue(Files.isDirectory(out.resolve("platform/platform-auth/src/main/java")));
+        assertTrue(Files.isRegularFile(out.resolve(
+                "integration/persistence-jpa/src/main/java/io/github/letengzz/forge/persistence/jpa/WidgetRepository.java")));
+
+        String devYml = read(out, "application/admin-web/src/main/resources/application-dev.yml");
+        assertTrue(devYml.contains("port: 18090"), devYml);
+        assertTrue(devYml.contains("url: \"jdbc:h2:mem:devdb;DB_CLOSE_DELAY=-1\""), devYml);
+        assertTrue(devYml.contains("username: \"devuser\""), devYml);
+        assertEquals(1, devYml.split("(?m)^spring:", -1).length - 1, "only one spring block");
+
+        String appYml = read(out, "application/admin-web/src/main/resources/application.yml");
+        assertTrue(appYml.contains("host: ${REDIS_HOST:localhost}"), "Spring placeholder must stay literal");
+        assertTrue(appYml.contains("sa-token:"));
+        assertTrue(appYml.contains("springdoc:"));
+        assertTrue(appYml.contains("console: ecs"));
+        assertTrue(appYml.contains("io.github.letengzz.forge: INFO"));
+        assertEquals(1, appYml.split("(?m)^spring:", -1).length - 1, "only one spring block");
+
+        assertTrue(Files.isRegularFile(out.resolve(
+                "application/admin-web/src/main/java/io/github/letengzz/forge/application/admin/config/CorsConfig.java")));
+        assertTrue(Files.isRegularFile(out.resolve(
+                "application/admin-web/src/main/java/io/github/letengzz/forge/application/admin/config/OpenApiConfig.java")));
+        assertTrue(Files.isRegularFile(out.resolve("generator.config.json")));
+        assertTrue(read(out, "README.md").contains("`platform/platform-auth`"));
+        assertTrue(Files.isRegularFile(out.resolve("mvnw")));
+        assertTrue(Files.size(out.resolve(".mvn/wrapper/maven-wrapper.jar")) > 1024);
+
+        for (String file : textFiles(out)) {
+            String text = read(out, file);
+            assertFalse(text.contains("[="), "unrendered template marker in " + file);
+            assertFalse(text.contains("[#"), "unrendered directive in " + file);
+        }
+    }
+
+    @Test
+    void generateWithCustomCoordinatesAndSecurity(@TempDir Path tempDir) throws IOException {
+        Options options = options();
+        Map<String, Object> raw = selection("""
+                {"security": "spring-security", "persistence": "mybatis-plus", "foundation": ["cors"]}
+                """);
+        Map<String, Object> normalized = GeneratorEngine.normalize(options, raw);
+        Project project = GeneratorEngine.resolveProject(options, raw,
+                Map.of("name", "demo-app", "groupId", "com.example", "basePackage", "com.example.demoapp"));
+        Path out = tempDir.resolve("custom");
+
+        GenerateResult result = GeneratorEngine.generate(project, options, normalized, out, false, false);
+        assertTrue(result.ok(), () -> "generation failed: " + result.error());
+
+        assertTrue(read(out, "pom.xml").contains("<artifactId>demo-app-parent</artifactId>"));
+        assertTrue(read(out, "application/admin-web/pom.xml")
+                .contains("<mainClass>com.example.demoapp.application.admin.AdminWebApplication</mainClass>"));
+        String controller = read(out,
+                "application/admin-web/src/main/java/com/example/demoapp/application/admin/web/ProductController.java");
+        assertTrue(controller.contains("package com.example.demoapp.application.admin.web;"));
+        assertTrue(controller.contains("import com.example.demoapp.business.product.ProductService;"));
+        String cors = read(out,
+                "application/mobile-api/src/main/java/com/example/demoapp/application/mobile/config/CorsConfig.java");
+        assertTrue(cors.contains("package com.example.demoapp.application.mobile.config;"));
+        assertTrue(Files.isRegularFile(out.resolve(
+                "platform/platform-security/src/main/java/com/example/demoapp/security/SecurityConfiguration.java")));
+        assertTrue(Files.isRegularFile(out.resolve(
+                "integration/persistence-mybatis-plus/src/main/java/com/example/demoapp/persistence/mp/WidgetMapper.java")));
+        assertFalse(Files.exists(out.resolve("application/admin-web/src/main/resources/application-dev.yml")),
+                "env-config was not selected");
+        assertTrue(read(out, "application/admin-web/src/main/resources/application.yml").contains("datasource:"));
+        assertTrue(read(out, "README.md").contains("未启用环境分层配置"));
+    }
+
+    @Test
+    void nonEmptyOutputRequiresForceAndDryRunWritesNothing(@TempDir Path tempDir) throws IOException {
+        Options options = options();
+        Map<String, Object> normalized = GeneratorEngine.normalize(options, Map.of());
+        Project project = GeneratorEngine.resolveProject(options, Map.of(), Map.of());
+        Path out = tempDir.resolve("target");
+        Files.createDirectories(out);
+        Files.writeString(out.resolve("keep.txt"), "existing");
+
+        GenerateResult blocked = GeneratorEngine.generate(project, options, normalized, out, false, false);
+        assertFalse(blocked.ok());
+        assertTrue(blocked.error().contains("非空"));
+
+        GenerateResult forced = GeneratorEngine.generate(project, options, normalized, out, true, false);
+        assertTrue(forced.ok(), () -> "forced generation failed: " + forced.error());
+        assertTrue(Files.isRegularFile(out.resolve("pom.xml")));
+
+        Path dry = tempDir.resolve("dry");
+        GenerateResult preview = GeneratorEngine.generate(project, options, normalized, dry, false, true);
+        assertTrue(preview.ok());
+        assertFalse(Files.exists(dry), "dry run must not create the output directory");
+        assertFalse(preview.files().isEmpty());
+        assertTrue(preview.files().contains("pom.xml"));
+    }
+
+    @Test
+    void cliSupportsListSelectionFileAndInteractiveInput(@TempDir Path tempDir) throws IOException {
+        String list = captureRun(new String[] {"--list"}, "");
+        assertTrue(list.contains("候选清单"));
+
+        Path selectionFile = tempDir.resolve("sel.json");
+        Files.writeString(selectionFile, "{\"cache\":\"redis\",\"foundation\":[\"cors\"]}");
+        Path out = tempDir.resolve("cli-out");
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        int code = GeneratorCli.run(
+                new String[] {"--selection", selectionFile.toString(), "--out", out.toString()},
+                new BufferedReader(new StringReader("")),
+                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+                new PrintStream(err, true, StandardCharsets.UTF_8));
+        assertEquals(0, code, err.toString(StandardCharsets.UTF_8));
+        assertTrue(Files.isRegularFile(out.resolve("pom.xml")));
+        assertTrue(Files.isDirectory(out.resolve("integration/cache-redis")));
+
+        // interactive: accept defaults everywhere, answer "n" to customization
+        String answers = "\n\n\n\n\n\n\nn\n";
+        Path interactiveOut = tempDir.resolve("interactive-out");
+        ByteArrayOutputStream interactiveErr = new ByteArrayOutputStream();
+        int interactiveCode = GeneratorCli.run(
+                new String[] {"--out", interactiveOut.toString()},
+                new BufferedReader(new StringReader(answers)),
+                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+                new PrintStream(interactiveErr, true, StandardCharsets.UTF_8));
+        assertEquals(0, interactiveCode, interactiveErr.toString(StandardCharsets.UTF_8));
+        assertTrue(Files.isRegularFile(interactiveOut.resolve("application/admin-web/src/main/resources/application-dev.yml")));
+        assertTrue(Files.isRegularFile(interactiveOut.resolve(
+                "application/mobile-api/src/main/java/io/github/letengzz/forge/application/mobile/config/CorsConfig.java")));
+
+        // invalid selection file value -> exit code 1 with readable error
+        Path bad = tempDir.resolve("bad.json");
+        Files.writeString(bad, "{\"security\":\"both\"}");
+        ByteArrayOutputStream badErr = new ByteArrayOutputStream();
+        int badCode = GeneratorCli.run(
+                new String[] {"--selection", bad.toString(), "--out", tempDir.resolve("bad-out").toString()},
+                new BufferedReader(new StringReader("")),
+                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+                new PrintStream(badErr, true, StandardCharsets.UTF_8));
+        assertEquals(1, badCode);
+        assertTrue(badErr.toString(StandardCharsets.UTF_8).contains("非法"));
+    }
+
+    private static String captureRun(String[] args, String input) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        int code = GeneratorCli.run(args,
+                new BufferedReader(new StringReader(input)),
+                new PrintStream(out, true, StandardCharsets.UTF_8),
+                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
+        assertEquals(0, code);
+        return out.toString(StandardCharsets.UTF_8);
+    }
+}

@@ -18,21 +18,13 @@
     <name>forge-parent</name>
     <description>Layered Spring Boot 4 skeleton: platform / business / integration / application</description>
 
-    <!--
-      引导器只替换下面 marker 之间的内容；区间外的手写区逐字节不动。
-      >>> TEMPLATE:MODULES 由初始化引擎根据选择重写（见 forge-init/options.json）。
-      四层分组是固定聚合节点，可选模块登记在各分组 pom 的 TEMPLATE:GROUP_MODULES 区间。
-    -->
-    <!-- >>> TEMPLATE:MODULES -->
     <modules>
         <module>platform</module>
         <module>business</module>
         <module>integration</module>
         <module>application</module>
-        <module>forge-init</module>
-        <module>forge-wizard</module>
+        <module>generator</module>
     </modules>
-    <!-- <<< TEMPLATE:MODULES -->
 
     <properties>
         <java.version>25</java.version>
@@ -76,10 +68,6 @@
                 <artifactId>message-queue</artifactId>
                 <version>${project.version}</version>
             </dependency>
-
-            <!-- >>> TEMPLATE:DEPENDENCIES -->
-            <!-- 可选模块由引导器按选择登记坐标 -->
-            <!-- <<< TEMPLATE:DEPENDENCIES -->
         </dependencies>
     </dependencyManagement>
 

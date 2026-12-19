@@ -60,10 +60,6 @@
             <artifactId>spring-boot-starter-opentelemetry</artifactId>
         </dependency>
 
-        <!-- >>> TEMPLATE:APP_DEPENDENCIES -->
-        <!-- 选中模块后，引导器在此登记应用对可选模块的依赖 -->
-        <!-- <<< TEMPLATE:APP_DEPENDENCIES -->
-
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc-test</artifactId>

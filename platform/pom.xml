@@ -19,8 +19,5 @@
         <module>platform-api</module>
         <module>platform-common</module>
         <module>platform-core</module>
-        <!-- >>> TEMPLATE:GROUP_MODULES -->
-        <!-- 可选平台模块由引导器登记（如 platform-security / platform-auth） -->
-        <!-- <<< TEMPLATE:GROUP_MODULES -->
     </modules>
 </project>

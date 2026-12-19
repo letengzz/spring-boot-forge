@@ -1,0 +1,176 @@
+{
+  "version": "3.0.0",
+  "projectDefaults": {
+    "name": "forge",
+    "groupId": "io.github.letengzz",
+    "version": "0.0.1-SNAPSHOT",
+    "javaVersion": "25",
+    "springBootVersion": "4.2.0"
+  },
+  "environmentDefaults": {
+    "dev": { "admin-web": 8080, "mobile-api": 8081 },
+    "prod": { "admin-web": 8080, "mobile-api": 8081 }
+  },
+  "databaseDefaults": {
+    "url": "jdbc:h2:mem:forge;DB_CLOSE_DELAY=-1",
+    "username": "sa",
+    "password": "",
+    "driver": "org.h2.Driver"
+  },
+  "groups": [
+    {
+      "key": "cache",
+      "label": "缓存",
+      "multiple": false,
+      "default": "none",
+      "desc": "是否引入 Redis。选中后生成 integration/cache-redis 模块，含连接配置与 StringRedisTemplate 用法示例。",
+      "options": [
+        {
+          "value": "none",
+          "label": "不启用",
+          "desc": "零依赖，最小产物",
+          "module": null,
+          "deps": []
+        },
+        {
+          "value": "redis",
+          "label": "Redis",
+          "desc": "spring-boot-starter-data-redis（Boot 4 官方 starter），生成 integration/cache-redis",
+          "module": "integration/cache-redis",
+          "deps": [
+            { "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-data-redis" }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "security",
+      "label": "安全认证",
+      "multiple": false,
+      "default": "none",
+      "desc": "三选一：不启用 / Spring Security / Sa-Token。两者互斥，不会同时生成；分别对应 platform/platform-security 与 platform/platform-auth。",
+      "options": [
+        {
+          "value": "none",
+          "label": "不启用",
+          "desc": "不引入安全认证框架",
+          "module": null,
+          "deps": []
+        },
+        {
+          "value": "spring-security",
+          "label": "Spring Security",
+          "desc": "spring-boot-starter-security，含最小 SecurityFilterChain，生成 platform/platform-security",
+          "module": "platform/platform-security",
+          "deps": [
+            { "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security" }
+          ]
+        },
+        {
+          "value": "sa-token",
+          "label": "Sa-Token",
+          "desc": "sa-token-spring-boot4-starter 1.46.0（官方支持 Boot 4），注解驱动，生成 platform/platform-auth",
+          "module": "platform/platform-auth",
+          "deps": [
+            { "groupId": "cn.dev33", "artifactId": "sa-token-spring-boot4-starter", "version": "1.46.0" }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "persistence",
+      "label": "持久化",
+      "multiple": false,
+      "default": "none",
+      "desc": "生成 integration/persistence-*，内置 H2 内存库示例，开箱可跑。",
+      "options": [
+        {
+          "value": "none",
+          "label": "不启用",
+          "desc": "无数据库依赖",
+          "module": null,
+          "deps": []
+        },
+        {
+          "value": "jdbc",
+          "label": "Spring JDBC",
+          "desc": "spring-boot-starter-jdbc + JdbcClient 示例，生成 integration/persistence-jdbc",
+          "module": "integration/persistence-jdbc",
+          "deps": [
+            { "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-jdbc" },
+            { "groupId": "com.h2database", "artifactId": "h2", "scope": "runtime" }
+          ]
+        },
+        {
+          "value": "jpa",
+          "label": "Spring Data JPA",
+          "desc": "Hibernate 7 + spring-boot-starter-data-jpa，生成 integration/persistence-jpa",
+          "module": "integration/persistence-jpa",
+          "deps": [
+            { "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-data-jpa" },
+            { "groupId": "com.h2database", "artifactId": "h2", "scope": "runtime" }
+          ]
+        },
+        {
+          "value": "mybatis-plus",
+          "label": "MyBatis-Plus",
+          "desc": "com.baomidou:mybatis-plus-spring-boot4-starter:3.5.19，生成 integration/persistence-mybatis-plus",
+          "module": "integration/persistence-mybatis-plus",
+          "deps": [
+            { "groupId": "com.baomidou", "artifactId": "mybatis-plus-spring-boot4-starter", "version": "3.5.19" },
+            { "groupId": "com.h2database", "artifactId": "h2", "scope": "runtime" }
+          ]
+        },
+        {
+          "value": "mybatis-flex",
+          "label": "MyBatis-Flex",
+          "desc": "com.mybatis-flex:mybatis-flex-spring-boot4-starter:1.11.8，生成 integration/persistence-mybatis-flex",
+          "module": "integration/persistence-mybatis-flex",
+          "deps": [
+            { "groupId": "com.mybatis-flex", "artifactId": "mybatis-flex-spring-boot4-starter", "version": "1.11.8" },
+            { "groupId": "com.h2database", "artifactId": "h2", "scope": "runtime" }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "foundation",
+      "label": "基础配置",
+      "multiple": true,
+      "default": ["env-config", "cors"],
+      "desc": "通用工程能力：环境分层、跨域、OpenAPI 文档、结构化日志。不产生独立模块，落到两个交付应用。",
+      "options": [
+        {
+          "value": "env-config",
+          "label": "环境分层配置",
+          "desc": "生成 application-dev.yml / application-prod.yml，含端口与数据库连接；两个交付应用各一份"
+        },
+        {
+          "value": "cors",
+          "label": "跨域配置",
+          "desc": "生成 CorsConfig.java，允许的前端来源由配置项控制；两个交付应用各一份"
+        },
+        {
+          "value": "openapi",
+          "label": "OpenAPI 文档",
+          "desc": "springdoc-openapi-starter-webmvc-ui:3.1.1（2.x 不兼容 Boot 4）",
+          "appDeps": [
+            { "groupId": "org.springdoc", "artifactId": "springdoc-openapi-starter-webmvc-ui", "version": "3.1.1" }
+          ]
+        },
+        {
+          "value": "structured-logging",
+          "label": "结构化日志",
+          "desc": "控制台输出 ECS JSON，便于日志系统采集"
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "when": { "persistence": "jpa", "security": "sa-token" },
+      "level": "info",
+      "message": "Sa-Token 的会话默认存内存；多实例部署时建议再选 Redis 并接入 sa-token-redis 插件。"
+    }
+  ]
+}
