@@ -5,7 +5,7 @@
     "groupId": "io.github.letengzz",
     "version": "0.0.1-SNAPSHOT",
     "javaVersion": "25",
-    "springBootVersion": "4.2.0"
+    "springBootVersion": "4.2.1"
   },
   "environmentDefaults": {
     "dev": { "admin-web": 8080, "mobile-api": 8081 },
@@ -127,6 +127,7 @@
           "desc": "com.mybatis-flex:mybatis-flex-spring-boot4-starter:1.11.8，生成 integration/persistence-mybatis-flex",
           "module": "integration/persistence-mybatis-flex",
           "deps": [
+            { "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-jdbc" },
             { "groupId": "com.mybatis-flex", "artifactId": "mybatis-flex-spring-boot4-starter", "version": "1.11.8" },
             { "groupId": "com.h2database", "artifactId": "h2", "scope": "runtime" }
           ]
@@ -153,9 +154,9 @@
         {
           "value": "openapi",
           "label": "OpenAPI 文档",
-          "desc": "springdoc-openapi-starter-webmvc-ui:3.1.1（2.x 不兼容 Boot 4）",
+          "desc": "springdoc-openapi-starter-webmvc-ui:3.3.0（面向 Boot 4.2）",
           "appDeps": [
-            { "groupId": "org.springdoc", "artifactId": "springdoc-openapi-starter-webmvc-ui", "version": "3.1.1" }
+            { "groupId": "org.springdoc", "artifactId": "springdoc-openapi-starter-webmvc-ui", "version": "3.3.0" }
           ]
         },
         {
