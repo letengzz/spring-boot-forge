@@ -1,5 +1,15 @@
 {
   "version": "2.0.0",
+  "environmentDefaults": {
+    "dev": { "admin-web": 8080, "mobile-api": 8081 },
+    "prod": { "admin-web": 8080, "mobile-api": 8081 }
+  },
+  "databaseDefaults": {
+    "url": "jdbc:h2:mem:forge;DB_CLOSE_DELAY=-1",
+    "username": "sa",
+    "password": "",
+    "driver": "org.h2.Driver"
+  },
   "groups": [
     {
       "key": "cache",

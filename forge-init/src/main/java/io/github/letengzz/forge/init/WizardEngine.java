@@ -5,6 +5,7 @@ import static io.github.letengzz.forge.init.MarkerRewriter.xmlEnd;
 import static io.github.letengzz.forge.init.MarkerRewriter.yamlBegin;
 import static io.github.letengzz.forge.init.MarkerRewriter.yamlEnd;
 
+import io.github.letengzz.forge.init.WizardModel.DataSource;
 import io.github.letengzz.forge.init.WizardModel.Dep;
 import io.github.letengzz.forge.init.WizardModel.Group;
 import io.github.letengzz.forge.init.WizardModel.InitResult;
@@ -78,7 +79,7 @@ public final class WizardEngine {
         }
         if (raw != null) {
             for (String key : raw.keySet()) {
-                if (!index.containsKey(key) && !"auth".equals(key)) {
+                if (!index.containsKey(key) && !"auth".equals(key) && !"environments".equals(key)) {
                     throw new IllegalArgumentException("未知分组：" + key);
                 }
             }
@@ -139,7 +140,69 @@ public final class WizardEngine {
                 out.put(group.key(), str);
             }
         }
+        out.put("environments",
+                normalizeEnvironments(options, out, raw == null ? null : raw.get("environments")));
         return out;
+    }
+
+    /** Per-environment ports and optional datasource; old selections get defaults. */
+    private static Map<String, Object> normalizeEnvironments(
+            Options options, Map<String, Object> selection, Object raw) {
+        Map<?, ?> envs = raw instanceof Map<?, ?> map ? map : Map.of();
+        for (Object key : envs.keySet()) {
+            if (!(key instanceof String name) || !(name.equals("dev") || name.equals("prod"))) {
+                throw new IllegalArgumentException("未知环境：" + key);
+            }
+        }
+        DataSource defaults = options.databaseDefaults() == null
+                ? new DataSource("jdbc:h2:mem:forge;DB_CLOSE_DELAY=-1", "sa", "", "org.h2.Driver")
+                : options.databaseDefaults();
+        boolean hasDatabase = !"none".equals(selection.get("persistence"));
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (String env : List.of("dev", "prod")) {
+            Map<?, ?> envMap = envs.get(env) instanceof Map<?, ?> map ? map : Map.of();
+            Map<?, ?> portsRaw = envMap.get("ports") instanceof Map<?, ?> map ? map : Map.of();
+            Map<String, Integer> fallbackPorts = options.environmentDefaults() == null
+                    ? Map.of() : options.environmentDefaults().getOrDefault(env, Map.of());
+
+            Map<String, Integer> ports = new LinkedHashMap<>();
+            for (String app : List.of("admin-web", "mobile-api")) {
+                Object value = portsRaw.get(app);
+                if (value == null) {
+                    ports.put(app, fallbackPorts.getOrDefault(app, "admin-web".equals(app) ? 8080 : 8081));
+                } else {
+                    if (!(value instanceof Integer port) || port < 1 || port > 65535) {
+                        throw new IllegalArgumentException(env + "." + app + " 端口非法：" + value);
+                    }
+                    ports.put(app, port);
+                }
+            }
+
+            Map<String, Object> envOut = new LinkedHashMap<>();
+            envOut.put("ports", ports);
+            if (hasDatabase) {
+                Map<?, ?> dbRaw = envMap.get("datasource") instanceof Map<?, ?> map ? map : Map.of();
+                Map<String, String> database = new LinkedHashMap<>();
+                database.put("url", stringValue(dbRaw.get("url"), defaults.url()));
+                database.put("username", stringValue(dbRaw.get("username"), defaults.username()));
+                database.put("password", stringValue(dbRaw.get("password"), defaults.password()));
+                database.put("driver", stringValue(dbRaw.get("driver"), defaults.driver()));
+                envOut.put("datasource", database);
+            }
+            result.put(env, envOut);
+        }
+        return result;
+    }
+
+    private static String stringValue(Object value, String fallback) {
+        if (value == null) {
+            return fallback;
+        }
+        if (!(value instanceof String str)) {
+            throw new IllegalArgumentException("配置值必须是字符串：" + value);
+        }
+        return str;
     }
 
     private static List<Option> picked(Options options, Map<String, Object> selection) {
@@ -221,14 +284,51 @@ public final class WizardEngine {
         for (String block : configBlocks) {
             config.append("---\n").append(block).append('\n');
         }
+        Map<String, String> envFragments = renderEnvFragments(selection);
         return new Plan(
                 List.copyOf(modules),
                 List.copyOf(managed),
                 List.copyOf(appDeps),
                 config.toString(),
+                envFragments,
                 List.copyOf(modules),
                 List.copyOf(templateFiles),
                 ruleHits(options, selection));
+    }
+
+    /** Per-app dev/prod overrides, written only when env-config is selected. */
+    private static Map<String, String> renderEnvFragments(Map<String, Object> selection) {
+        Map<String, String> fragments = new LinkedHashMap<>();
+        boolean envConfig = selection.get("foundation") instanceof List<?> list && list.contains("env-config");
+        if (!envConfig || !(selection.get("environments") instanceof Map<?, ?> envs)) {
+            return fragments;
+        }
+        for (String env : List.of("dev", "prod")) {
+            if (!(envs.get(env) instanceof Map<?, ?> envMap)) {
+                continue;
+            }
+            Map<?, ?> ports = envMap.get("ports") instanceof Map<?, ?> map ? map : Map.of();
+            Map<?, ?> database = envMap.get("datasource") instanceof Map<?, ?> map ? map : null;
+            for (String app : List.of("admin-web", "mobile-api")) {
+                StringBuilder yaml = new StringBuilder();
+                Object port = ports.get(app);
+                if (port != null) {
+                    yaml.append("server:\n  port: ").append(port).append('\n');
+                }
+                yaml.append("spring:\n  application:\n    name: ")
+                        .append(app).append("dev".equals(env) ? "-dev" : "").append('\n');
+                if (database != null) {
+                    yaml.append("  datasource:\n")
+                            .append("    url: ").append(database.get("url")).append('\n')
+                            .append("    username: ").append(database.get("username")).append('\n')
+                            .append("    password: ").append(database.get("password")).append('\n')
+                            .append("    driver-class-name: ").append(database.get("driver")).append('\n');
+                }
+                String path = "application/" + app + "/src/main/resources/application-" + env + ".yml";
+                fragments.put(path, yaml.toString().stripTrailing());
+            }
+        }
+        return fragments;
     }
 
     private static String renderBaseModules() {
@@ -317,6 +417,7 @@ public final class WizardEngine {
                 steps.add("[预演] 模块：" + plan.modules());
                 steps.add("[预演] 应用依赖：" + plan.appDependencies().size() + " 项");
                 steps.add("[预演] 模板文件：" + plan.templateFiles().size() + " 个");
+                steps.add("[预演] 环境配置：" + plan.envFragments().size() + " 个文件");
                 steps.add("[预演] 规则提示：" + plan.ruleHits().size() + " 条");
                 steps.add("[预演] 不写入任何文件");
                 return new InitResult(true, plan, steps, null);
@@ -382,7 +483,14 @@ public final class WizardEngine {
                 Path destination = root.resolve(file);
                 Files.createDirectories(destination.getParent());
                 Files.copy(source, destination);
-                steps.add("落盘文件：" + file);
+                String fragment = plan.envFragments().get(file);
+                if (fragment != null) {
+                    String yaml = Files.readString(destination);
+                    yaml = MarkerRewriter.rewrite(yaml,
+                            yamlBegin("ENV_CONFIG"), yamlEnd("ENV_CONFIG"), fragment);
+                    Files.writeString(destination, yaml);
+                }
+                steps.add("落盘文件：" + file + (fragment != null ? "（含环境配置）" : ""));
             }
 
             // On Windows, class files that are currently loaded may be locked.
@@ -404,7 +512,7 @@ public final class WizardEngine {
             if (!problems.isEmpty()) {
                 return new InitResult(false, plan, steps, String.join("；", problems));
             }
-            steps.add("校验通过：9 项断言");
+            steps.add("校验通过：含环境配置的全部断言");
             return new InitResult(true, plan, steps, null);
         } catch (Exception exception) {
             return new InitResult(false, null, List.of(), exception.getMessage());
@@ -453,6 +561,14 @@ public final class WizardEngine {
             for (String file : plan.templateFiles()) {
                 if (!Files.isRegularFile(root.resolve(file))) {
                     problems.add("文件缺失：" + file);
+                }
+            }
+            for (Map.Entry<String, String> entry : plan.envFragments().entrySet()) {
+                String yaml = Files.readString(root.resolve(entry.getKey()));
+                String body = MarkerRewriter.read(yaml,
+                        yamlBegin("ENV_CONFIG"), yamlEnd("ENV_CONFIG"));
+                if (body == null || !body.contains("port:")) {
+                    problems.add("环境配置区间缺失或不含端口：" + entry.getKey());
                 }
             }
             if (Files.exists(root.resolve("forge-wizard/pom.xml"))) {

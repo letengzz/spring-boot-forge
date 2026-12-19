@@ -49,6 +49,7 @@ public class WizardController {
         body.put("modules", plan.modules());
         body.put("appDependencies", plan.appDependencies());
         body.put("configFragment", plan.configFragment());
+        body.put("envFragments", plan.envFragments());
         body.put("templateFiles", plan.templateFiles());
         body.put("ruleHits", plan.ruleHits());
         return body;

@@ -15,8 +15,18 @@ public final class WizardModel {
 
     public record Options(
             String version,
+            Map<String, Map<String, Integer>> environmentDefaults,
+            DataSource databaseDefaults,
             List<Group> groups,
             List<Rule> rules) {
+    }
+
+    /** Default datasource used when a persistence option is selected. */
+    public record DataSource(
+            String url,
+            String username,
+            String password,
+            String driver) {
     }
 
     public record Group(
@@ -73,6 +83,7 @@ public final class WizardModel {
             List<Dep> managedDependencies,
             List<Dep> appDependencies,
             String configFragment,
+            Map<String, String> envFragments,
             List<String> templateModules,
             List<String> templateFiles,
             List<RuleHit> ruleHits) {

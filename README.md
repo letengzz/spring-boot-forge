@@ -82,9 +82,19 @@ curl http://localhost:8081/api/m/products
 | 缓存 | none / **Redis** | `integration/cache-redis` | integration | `spring-boot-starter-data-redis`，含 `StringRedisTemplate` 示例 |
 | 安全认证 | none / **Spring Security** / **Sa-Token** | `platform/platform-security` 或 `platform/platform-auth` | platform | 单选互斥，只会落盘其中一个；Security 用最小 `SecurityFilterChain`，Sa-Token 用 `sa-token-spring-boot4-starter` 1.46.0 |
 | 持久化 | none / **JDBC** / **JPA** / **MyBatis-Plus** / **MyBatis-Flex** | `integration/persistence-*` | integration | H2 内存库开箱可跑；MP 用 `mybatis-plus-spring-boot4-starter` 3.5.19，Flex 用 `mybatis-flex-spring-boot4-starter` 1.11.8 |
-| 基础配置 | 环境分层 / CORS / OpenAPI / 结构化日志 | 两个 `application/*` | application | 多选；OpenAPI 用 springdoc 3.1.1（2.x 不兼容 Boot 4） |
+| 基础配置 | 环境分层 / CORS / OpenAPI / 结构化日志 | 两个 `application/*` | application | 多选；`env-config` 可按 dev/prod 填端口与数据库；OpenAPI 用 springdoc 3.1.1 |
 
 Spring Security 与 Sa-Token 属于同一组互斥单选，不会同时落盘；旧选择文件里的 `auth` 字段仍可导入，会映射到 `security`。
+
+### 按环境配置
+
+勾选基础配置里的「环境分层配置」后，向导会显示 dev / prod 两个标签页：
+
+- **端口**：`admin-web` 与 `mobile-api` 各自独立，默认 8080 / 8081，可分别改成 1–65535 的任意值
+- **数据库**：只有选中持久化框架时才出现输入框，可填 URL / 用户名 / 密码 / 驱动类；留空则用 `options.json` 里的 H2 默认值
+- 结果写入两个应用各自的 `application-dev.yml` / `application-prod.yml` 的 `TEMPLATE:ENV_CONFIG` 区间；未勾选 `env-config` 时不落盘这些文件
+
+旧选择文件没有 `environments` 字段时，引擎自动补默认端口与默认数据库，行为保持不变。
 
 ## 初始化引擎（CLI）
 
@@ -109,7 +119,17 @@ Spring Security 与 Sa-Token 属于同一组互斥单选，不会同时落盘；
   "cache": "redis",
   "security": "sa-token",
   "persistence": "jpa",
-  "foundation": ["env-config", "cors", "openapi", "structured-logging"]
+  "foundation": ["env-config", "cors", "openapi", "structured-logging"],
+  "environments": {
+    "dev": {
+      "ports": { "admin-web": 8080, "mobile-api": 8081 },
+      "datasource": { "url": "jdbc:h2:mem:devdb;DB_CLOSE_DELAY=-1", "username": "devuser", "password": "devpass" }
+    },
+    "prod": {
+      "ports": { "admin-web": 9090, "mobile-api": 9091 },
+      "datasource": { "url": "jdbc:h2:mem:proddb;DB_CLOSE_DELAY=-1", "username": "produser", "password": "prodpass" }
+    }
+  }
 }
 ```
 
@@ -123,7 +143,7 @@ Spring Security 与 Sa-Token 属于同一组互斥单选，不会同时落盘；
 | 1 | `plan` | 校验选择 → 归一化排序 → 规则提示 → 变更计划（不写盘） |
 | 2 | `snapshot` | `.init-backup/<timestamp>/` 完整副本（排除 `.git` / `target`） |
 | 3 | `apply` | 改写 marker 区间、按选择落盘分层模块与文件、删除 `forge-wizard/`、写回执与锁 |
-| 4 | `verify` | 9 项断言：四层区间、两个分组区间、应用依赖区间、两个应用配置、模块目录、模板文件、向导移除、回执 |
+| 4 | `verify` | 含环境配置的全部断言：四层区间、两个分组区间、应用依赖区间、两个应用配置、模块目录、模板文件、环境配置区间、向导移除、回执 |
 
 模板文件用成对 marker 圈出可写区间，**区间外的手写区逐字节不动**：
 
