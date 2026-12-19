@@ -27,7 +27,7 @@
 | `package` | 由 `groupId` + 项目名派生 | `^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$` |
 | `version` | `0.0.1-SNAPSHOT` | `^[A-Za-z0-9][A-Za-z0-9._-]*$` |
 | `javaVersion` | `25` | 纯数字 |
-| `springBootVersion` | `4.2.0` | 同 `version` 规则 |
+| `springBootVersion` | `4.2.1` | 同 `version` 规则 |
 
 包名派生：项目名去掉非字母数字字符并转小写；为空用 `app`；以数字开头加前缀 `app`（`demo-app` → `demoapp`，基础包 `com.example.demoapp`）。
 
@@ -75,10 +75,10 @@
 | --- | --- |
 | 无参数 / `--web` / `--serve` | 启动页面，默认 `127.0.0.1:8090` |
 | `--port <n>` | 页面端口，只能与 `--web`/`--serve` 一起用，否则报错 |
-| `--no-open` | 页面启动时不自动打开浏览器 |
+| `--no-open` | 页面启动时不自动打开浏览器；只能与 `--web`/`--serve` 一起用 |
 | `--selection <file>` | 选择文件（JSON）；与 `--defaults`、`--interactive` 互斥 |
 | `--defaults` | 使用 `Map.of()` 走默认值，不交互 |
-| `--interactive` | 强制进入交互问答（可配合 `--out` 等参数） |
+| `--interactive` | 强制进入交互问答（可配合 `--out` 等参数；与 `--web` 互斥） |
 | `--out <dir>` | 输出目录；CLI 缺省为 `./<项目名>`，页面中由请求体 `out` 指定（不要留空） |
 | `--project` / `--name` | 覆盖项目名 |
 | `--group`、`--package`、`--version`、`--java`、`--boot` | 覆盖对应坐标；`--package` 对应选择文件里的 `project.package` |
@@ -95,8 +95,8 @@
 
 ## 生成与回执
 
-- 输出目录不存在时创建；已存在且非空时没有 `--force` 报错；已有回执时 `--force` 会删除旧回执中包含但本次不再生成的文件并剪掉变空的目录，然后写入本次文件。目录没有回执时不会删除任何用户已有文件。
-- 回执 `generator.config.json` 字段：`generator`（`forge-generator`）、`optionsVersion`、`generatedAt`（ISO 瞬时时间）、`project`（name/groupId/package/version/javaVersion/springBootVersion）、`selection`（归一化后的选择）、`modules`、`foundation`、`ruleHits`、`files`（本次输出相对路径清单）。
+- 输出目录不存在时创建；已存在且非空时没有 `--force` 报错；生成先写入同父目录临时目录并校验，成功后再落盘。`--force` 在保留本次新文件的前提下，只清理旧回执中记录、当前模板树可生成且本次不再输出的普通文件，并剪掉变空的目录；伪造回执、未知路径、路径穿越与符号链接均被忽略。目录没有有效回执时不会删除任何用户已有文件。
+- 回执 `generator.config.json` 字段：`generator`（`forge-generator`）、`optionsVersion`、`generatedAt`（ISO 瞬时时间）、`project`（name/groupId/package/version/javaVersion/springBootVersion）、`selection`（归一化后的选择，其中 `password`/`secret`/`token` 键脱敏为 `***`）、`modules`、`foundation`、`ruleHits`、`files`（本次输出相对路径清单）。
 - 渲染后 `verify()` 检查：
   - 根 POM 含四个层模块；
   - 每个选中模块的目录与 `pom.xml` 存在、artifact 与父层正确，层聚合 POM 声明了 `<module>`；
@@ -125,7 +125,7 @@
   - `GET /api/options`：候选清单与默认值；
   - `POST /api/plan`：请求体为选择 JSON，返回与 `--dry-run` 等价的计划/校验结果；
   - `POST /api/generate`：请求体 `{"selection": {...}, "out": "/abs/path", "force": false}`，写盘并返回结果。
-- 安全约束：服务仅绑定回环地址；`Host` 必须为回环且端口匹配；带 `Origin` 时必须同源；POST 必须 `Content-Type: application/json`，否则 415；跨站 Origin 返回 403；响应带 `X-Content-Type-Options: nosniff`。
+- 安全约束：服务仅绑定 `127.0.0.1`；`Host` 必须为回环且端口匹配；带 `Origin` 时必须同源；POST 必须为 `application/json`（允许 charset 等参数，拒绝 `application/jsonp` 等前缀伪装），否则 415；跨站 Origin 返回 403；响应带 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`，页面额外带 CSP；服务端未知异常不向客户端回显内部消息。
 - 其他状态：未知路径 404、方法不符 405、非法 JSON/校验失败 400。
 
 ## 常见错误与处理

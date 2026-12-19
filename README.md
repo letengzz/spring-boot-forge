@@ -13,11 +13,11 @@ Spring Boot 4 分层模块化骨架 + 基于 **FreeMarker** 的独立项目生�
 
 | 项目 | 版本 / 方案 |
 | --- | --- |
-| Spring Boot | 4.2.0（模块化 starter） |
-| Java | 25（基线 17，虚拟线程） |
-| Spring Framework | 7.0.x（API 版本控制、JdbcClient、HTTP Service Client） |
+| Spring Boot | 4.2.1（模块化 starter） |
+| Java | 25（构建生成器与生成工程均需 JDK 25；虚拟线程） |
+| Spring Framework | 7.1.x（API 版本控制、JdbcClient、HTTP Service Client） |
 | Jakarta EE | 11（Servlet 6.1、Validation 3.1） |
-| JSON | Jackson 3（`tools.jackson`） |
+| JSON | Jackson 3.1.10（`tools.jackson`，覆盖 Boot BOM 以包含安全修复） |
 | 空安全 | JSpecify `@NullMarked` / `@Nullable` |
 | 测试 | JUnit 6、MockMvcTester、RestTestClient、`@MockitoBean` |
 | 可观测性 | Actuator + OpenTelemetry |
@@ -108,14 +108,14 @@ cd ../my-app
 | `--group <groupId>` | groupId，默认 `io.github.letengzz` |
 | `--package <pkg>` | 基础包名，默认 `<groupId>.<项目名规范化>`（如 `io.github.letengzz.forge`） |
 | `--version <ver>` | 项目版本，默认 `0.0.1-SNAPSHOT` |
-| `--java <ver>` / `--boot <ver>` | Java 版本（25）/ Spring Boot 版本（4.2.0） |
+| `--java <ver>` / `--boot <ver>` | Java 版本（25）/ Spring Boot 版本（4.2.1） |
 | `--force` | 输出目录非空时重新生成：覆盖同名文件，并按上次回执清理本次不再需要的旧文件（取消的模块目录、profile 配置等） |
 | `--dry-run` | 只打印计划与待生成文件，不写磁盘 |
 | `--list` / `--help` | 候选清单 / 帮助 |
 
 默认行为：不带参数或 `--web` 启动页面；带 `--selection` / `--defaults` 等生成参数时走命令行；只带 `--out` 等参数而未给选择时进入交互问答。Web 模式不能与命令行生成参数混用，`--selection`、`--defaults`、`--interactive` 三种输入方式互斥。
 
-`--force` 只在输出目录带有 `generator.config.json` 时清理旧生成文件：回执里的 `files` 记录上次输出清单，旧版回执没有该字段时按生成器自有目录（`platform/`、`business/`、`integration/`、`application/`、`.mvn/`）和根文件兜底；目录里的其他文件不会删除。
+`--force` 只在输出目录带有有效 `generator.config.json` 回执（`generator` 为 `forge-generator`）时清理旧生成文件：只删除当前模板树可能生成且不在本次输出中的普通文件，拒绝路径穿越与符号链接，旧版回执缺少 `files` 时同样按模板可生成路径兜底；目录里的其他文件不会删除。生成先写入同父目录临时目录并校验，成功后再落盘，替换旧回执后才结束。
 
 优先级：命令行参数 > `selection.json` 的 `project` 段 > `options.json` 默认值。
 
@@ -152,9 +152,9 @@ cd ../my-app
 | 分组 | 选项 | 生成位置 | 归属层 | 说明 |
 | --- | --- | --- | --- | --- |
 | 缓存 | none / **Redis** | `integration/cache-redis` | integration | `spring-boot-starter-data-redis`，含 `StringRedisTemplate` 示例 |
-| 安全认证 | none / **Spring Security** / **Sa-Token** | `platform/platform-security` 或 `platform/platform-auth` | platform | 单选互斥，只会生成其中一个；Security 用最小 `SecurityFilterChain`，Sa-Token 用 `sa-token-spring-boot4-starter` 1.46.0 |
-| 持久化 | none / **JDBC** / **JPA** / **MyBatis-Plus** / **MyBatis-Flex** | `integration/persistence-*` | integration | H2 内存库开箱可跑；MP 用 `mybatis-plus-spring-boot4-starter` 3.5.19，Flex 用 `mybatis-flex-spring-boot4-starter` 1.11.8 |
-| 基础配置 | 环境分层 / CORS / OpenAPI / 结构化日志 | 两个 `application/*` | application | 多选；`env-config` 按 dev/prod 写端口与数据库；OpenAPI 用 springdoc 3.1.1 |
+| 安全认证 | none / **Spring Security** / **Sa-Token** | `platform/platform-security` 或 `platform/platform-auth` | platform | 单选互斥，只会生成其中一个；Security 默认拒绝（仅健康检查/OpenAPI 公开，其余认证，无状态；测试可用 `forge.security.enabled=false`），Sa-Token 用 `sa-token-spring-boot4-starter` 1.46.0 注解驱动 |
+| 持久化 | none / **JDBC** / **JPA** / **MyBatis-Plus** / **MyBatis-Flex** | `integration/persistence-*` | integration | H2 内存库示例；JPA/MP/Flex 模块自带扫描配置类注册实体/仓库/Mapper；MP 用 `mybatis-plus-spring-boot4-starter` 3.5.19，Flex 用 `mybatis-flex-spring-boot4-starter` 1.11.8 |
+| 基础配置 | 环境分层 / CORS / OpenAPI / 结构化日志 | 两个 `application/*` | application | 多选；`env-config` 按 dev/prod 写端口与数据库；OpenAPI 用 springdoc 3.3.0 |
 
 ### 按环境配置
 
@@ -182,7 +182,7 @@ templates/
 - 路径中的 `__PKG__` 会替换为基础包名对应的目录（如 `com/example/demoapp`）
 - 模板指令采用**方括号语法**：插值 `[=expr]`、条件 `[#if ...]`、循环 `[#list ... as item]`
   - 这样 Spring 占位符 `${REDIS_HOST:localhost}`、`${forge.cors.allowed-origins:...}` 与 Maven 属性 `${project.groupId}`、`${project.version}` 都能原样保留，无需转义
-- 引擎渲染完成后自动校验：根 POM 的层模块、分组 POM 的子模块声明、`application/pom.xml` 的模块与外部依赖、模块目录与 POM 坐标、基础配置文件、生成回执 `generator.config.json`（含生成文件清单 `files`），以及渲染产物中不残留 `[=` / `[#` 模板标记
+- 引擎渲染完成后自动校验：根 POM 的层模块、分组 POM 的子模块声明、`application/pom.xml` 的模块与外部依赖、模块目录与 POM 坐标、基础配置文件、生成回执 `generator.config.json`（含生成文件清单 `files`，`selection` 中密码等敏感字段已脱敏为 `***`），以及渲染产物中不残留 `[=` / `[#` 模板标记
 - 预设有 `projectDefaults`（名称、groupId、版本、Java / Boot 版本）、`environmentDefaults`（端口）、`databaseDefaults`（H2）与冲突提示规则
 
 ## 分支管理
@@ -191,7 +191,7 @@ templates/
 
 | 分支 | 用途 |
 | --- | --- |
-| `main` | 默认分支与开发主干，跟随最新 Spring Boot 支持线（当前 `4.2.0`） |
+| `main` | 默认分支与开发主干，跟随最新 Spring Boot 支持线（当前 `4.2.1`） |
 | `boot/<major.minor>` | Spring Boot 版本维护线，当前 `boot/4.2`，用于 `4.2.x` 的发布与补丁 |
 | `feat/*`、`fix/*`、`refactor/*`、`docs/*`、`chore/*` | 短期分支，从 `main` 切出，PR 合回后删除 |
 
@@ -218,7 +218,9 @@ cp -r .workbuddy/skills/spring-boot-forge ~/.workbuddy/skills/
 ## 骨架自带约定
 
 - record DTO + JSpecify 空安全 + 统一 `ApiResponse`
-- 统一异常处理：业务异常与框架异常都输出 `ApiResponse` 信封，并保留 HTTP 语义（404 / 400 / 405 / 415），仅未知异常返回 500
+- 统一异常处理：业务异常与框架异常都输出 `ApiResponse` 信封，并保留 HTTP 语义（400 / 404 / 405 / 406 / 415），仅未知异常返回 500
+- 跨域：`cors` 默认只放行本地开发来源，`allowCredentials` 默认关闭（`forge.cors.allow-credentials`），请求头按需列举
+- 结构化日志：勾选后在 `application.yml` 写入 `logging.structured.format.console: ecs`
 - Spring Framework 7 API 版本控制：`API-Version` Header（默认 v1，v2 返回完整 `Product`）
 - 声明式 HTTP 客户端（`@HttpExchange`）与事件发布抽象（默认日志实现）
 - 虚拟线程：`spring.threads.virtual.enabled=true`

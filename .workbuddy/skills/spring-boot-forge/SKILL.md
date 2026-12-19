@@ -8,7 +8,7 @@ agent_created: true
 
 ## 概述
 
-`spring-boot-forge` 是一个 Spring Boot 4.2.0 / Java 25 的四层模块化骨架（`platform` / `business` / `integration` / `application`），以及配套的独立 FreeMarker 生成器 `generator/`（提供 CLI 与浏览器页面）。生成器根据选择输出一份完整、干净、可独立构建的新工程。
+`spring-boot-forge` 是一个 Spring Boot 4.2.1 / Java 25 的四层模块化骨架（`platform` / `business` / `integration` / `application`），以及配套的独立 FreeMarker 生成器 `generator/`（提供 CLI 与浏览器页面）。生成器根据选择输出一份完整、干净、可独立构建的新工程。
 
 核心原则：
 
@@ -103,7 +103,7 @@ cd /abs/path/my-app && ./mvnw -B clean verify
 
 ## 分支与发布
 
-- 长期分支：`main`（开发主干，跟随最新 Spring Boot 支持线，当前 4.2.0）与 `boot/4.2`（Spring Boot 4.2.x 维护/发布线）。
+- 长期分支：`main`（开发主干，跟随最新 Spring Boot 支持线，当前 4.2.1）与 `boot/4.2`（Spring Boot 4.2.x 维护/发布线）。
 - 短期分支从 `main` 切出：`feat/<topic>`、`fix/<topic>`、`refactor/<topic>`、`docs/<topic>`、`chore/<topic>`，PR Squash 合并后删除。
 - 发布标签打在 `boot/<major.minor>` 上，格式 `v<生成器版本>-boot<Spring Boot 版本>`，当前已有 `v0.1.0-boot4.2.0`。
 - 提交规范：`<type>(<scope>): <中文描述>`；完成一项功能或修复并验证后立即提交。
