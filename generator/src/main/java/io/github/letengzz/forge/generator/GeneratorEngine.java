@@ -417,7 +417,7 @@ public final class GeneratorEngine {
         ctx.put("structuredLogging", foundations.contains("structured-logging"));
 
         ctx.put("environments", selection.get("environments"));
-        ctx.put("datasource", datasourceMap(options));
+        ctx.put("datasource", datasourceMap(options, selection));
 
         List<String> moduleArtifacts = new ArrayList<>();
         List<String> platformModules = new ArrayList<>();
@@ -442,11 +442,27 @@ public final class GeneratorEngine {
         return ctx;
     }
 
-    private static Map<String, Object> datasourceMap(Options options) {
+    /**
+     * Base datasource written into {@code application.yml}. When persistence is
+     * selected the normalized {@code dev} datasource is used, so a custom
+     * datasource from the selection applies even without {@code env-config};
+     * otherwise it falls back to the built-in defaults.
+     */
+    private static Map<String, Object> datasourceMap(Options options, Map<String, Object> selection) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        Object environments = selection.get("environments");
+        if (environments instanceof Map<?, ?> envMap
+                && envMap.get("dev") instanceof Map<?, ?> dev
+                && dev.get("datasource") instanceof Map<?, ?> custom) {
+            map.put("url", custom.get("url"));
+            map.put("username", custom.get("username"));
+            map.put("password", custom.get("password"));
+            map.put("driver", custom.get("driver"));
+            return map;
+        }
         DataSource ds = options.databaseDefaults() == null
                 ? new DataSource("jdbc:h2:mem:forge;DB_CLOSE_DELAY=-1", "sa", "", "org.h2.Driver")
                 : options.databaseDefaults();
-        Map<String, Object> map = new LinkedHashMap<>();
         map.put("url", ds.url());
         map.put("username", ds.username());
         map.put("password", ds.password());

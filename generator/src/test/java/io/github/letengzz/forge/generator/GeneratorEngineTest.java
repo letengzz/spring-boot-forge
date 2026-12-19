@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.letengzz.forge.generator.GeneratorModel.GenerateResult;
 import io.github.letengzz.forge.generator.GeneratorModel.Options;
 import io.github.letengzz.forge.generator.GeneratorModel.Project;
+import io.github.letengzz.forge.generator.GeneratorModel.RuleHit;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -160,6 +161,8 @@ class GeneratorEngineTest {
         assertEquals(1, devYml.split("(?m)^spring:", -1).length - 1, "only one spring block");
 
         String appYml = read(out, "application/admin-web/src/main/resources/application.yml");
+        assertTrue(appYml.contains("port: 18090"), appYml);
+        assertTrue(appYml.contains("url: \"jdbc:h2:mem:devdb;DB_CLOSE_DELAY=-1\""), appYml);
         assertTrue(appYml.contains("host: ${REDIS_HOST:localhost}"), "Spring placeholder must stay literal");
         assertTrue(appYml.contains("sa-token:"));
         assertTrue(appYml.contains("springdoc:"));
@@ -215,6 +218,61 @@ class GeneratorEngineTest {
                 "env-config was not selected");
         assertTrue(read(out, "application/admin-web/src/main/resources/application.yml").contains("datasource:"));
         assertTrue(read(out, "README.md").contains("未启用环境分层配置"));
+    }
+
+    @Test
+    void customDatasourceAndPortsApplyWithoutEnvConfig(@TempDir Path tempDir) throws IOException {
+        Options options = options();
+        Map<String, Object> raw = selection("""
+                {
+                  "persistence": "jpa",
+                  "foundation": [],
+                  "environments": {
+                    "dev": {
+                      "ports": {"admin-web": 18080, "mobile-api": 18081},
+                      "datasource": {"url": "jdbc:mysql://db:3306/app",
+                                      "username": "appuser", "password": "apppass",
+                                      "driver": "com.mysql.cj.jdbc.Driver"}
+                    }
+                  }
+                }
+                """);
+        Map<String, Object> normalized = GeneratorEngine.normalize(options, raw);
+        Project project = GeneratorEngine.resolveProject(options, raw, Map.of());
+        Path out = tempDir.resolve("no-env-config");
+
+        GenerateResult result = GeneratorEngine.generate(project, options, normalized, out, false, false);
+        assertTrue(result.ok(), () -> "generation failed: " + result.error());
+
+        assertFalse(Files.exists(out.resolve("application/admin-web/src/main/resources/application-dev.yml")),
+                "env-config was not selected");
+        String adminYml = read(out, "application/admin-web/src/main/resources/application.yml");
+        assertTrue(adminYml.contains("port: 18080"), adminYml);
+        assertTrue(adminYml.contains("url: \"jdbc:mysql://db:3306/app\""), adminYml);
+        assertTrue(adminYml.contains("username: \"appuser\""), adminYml);
+        assertTrue(adminYml.contains("driver-class-name: \"com.mysql.cj.jdbc.Driver\""), adminYml);
+        String mobileYml = read(out, "application/mobile-api/src/main/resources/application.yml");
+        assertTrue(mobileYml.contains("port: 18081"), mobileYml);
+        assertTrue(mobileYml.contains("url: \"jdbc:mysql://db:3306/app\""), mobileYml);
+        assertTrue(read(out, "README.md").contains("未启用环境分层配置"));
+    }
+
+    @Test
+    void ruleHitsOnlyWhenSaTokenWithoutRedis() throws IOException {
+        Options options = options();
+
+        List<RuleHit> withoutRedis = GeneratorEngine.ruleHits(options,
+                GeneratorEngine.normalize(options, Map.of("security", "sa-token")));
+        assertEquals(1, withoutRedis.size());
+        assertTrue(withoutRedis.getFirst().message().contains("Redis"));
+
+        List<RuleHit> withRedis = GeneratorEngine.ruleHits(options,
+                GeneratorEngine.normalize(options, Map.of("security", "sa-token", "cache", "redis")));
+        assertTrue(withRedis.isEmpty(), "redis already selected -> no advisory");
+
+        List<RuleHit> noSecurity = GeneratorEngine.ruleHits(options,
+                GeneratorEngine.normalize(options, Map.of()));
+        assertTrue(noSecurity.isEmpty());
     }
 
     @Test

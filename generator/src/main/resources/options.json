@@ -168,9 +168,9 @@
   ],
   "rules": [
     {
-      "when": { "persistence": "jpa", "security": "sa-token" },
+      "when": { "security": "sa-token", "cache": "none" },
       "level": "info",
-      "message": "Sa-Token 的会话默认存内存；多实例部署时建议再选 Redis 并接入 sa-token-redis 插件。"
+      "message": "Sa-Token 的会话默认存内存；多实例部署时建议接入 Redis 并配置 sa-token-redis 插件。"
     }
   ]
 }

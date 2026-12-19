@@ -1,3 +1,6 @@
+server:
+  port: [=environments.dev.ports['admin-web']]
+
 spring:
   application:
     name: admin-web

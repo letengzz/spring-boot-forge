@@ -1,3 +1,6 @@
+server:
+  port: [=environments.dev.ports['mobile-api']]
+
 spring:
   application:
     name: mobile-api

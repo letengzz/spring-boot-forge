@@ -133,9 +133,9 @@ cd ../my-app
 ### 按环境配置
 
 - 勾选基础配置里的 `env-config` 后，两个交付应用各生成 `application-dev.yml` / `application-prod.yml`
-- **端口**：`admin-web` 与 `mobile-api` 各自独立，默认 8080 / 8081，可分别改成 1–65535
+- **端口**：`admin-web` 与 `mobile-api` 各自独立，默认 8080 / 8081，可分别改成 1–65535；基础 `application.yml` 的 `server.port` 取 dev 端口，两个应用不启用 profile 同时启动也不会冲突
 - **数据库**：只有选中持久化框架时才写 `datasource` 段（URL / 用户名 / 密码 / 驱动），留空用 `options.json` 的 H2 默认值
-- 未勾选 `env-config` 时不生成这些文件；未选持久化时不会写 `datasource`
+- 未勾选 `env-config` 时不生成这些文件，dev 端口与数据源（若选了持久化）直接写入各应用的 `application.yml`；未选持久化时不会写 `datasource`
 
 ## FreeMarker 模板
 
@@ -162,6 +162,7 @@ templates/
 ## 骨架自带约定
 
 - record DTO + JSpecify 空安全 + 统一 `ApiResponse`
+- 统一异常处理：业务异常与框架异常都输出 `ApiResponse` 信封，并保留 HTTP 语义（404 / 400 / 405 / 415），仅未知异常返回 500
 - Spring Framework 7 API 版本控制：`API-Version` Header（默认 v1，v2 返回完整 `Product`）
 - 声明式 HTTP 客户端（`@HttpExchange`）与事件发布抽象（默认日志实现）
 - 虚拟线程：`spring.threads.virtual.enabled=true`

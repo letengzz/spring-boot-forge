@@ -26,7 +26,7 @@ application/   交付形态（admin-web / mobile-api，可独立启动与打包�
 [#if envConfig]
 环境分层配置已启用：`application/admin-web` 与 `application/mobile-api` 下各有 `application-dev.yml` / `application-prod.yml`。
 [#else]
-未启用环境分层配置（可在 `application.yml` 中直接修改端口与数据源）。
+未启用环境分层配置：端口与数据源（若选了持久化）已直接写入各应用的 `application.yml`，可直接修改。
 [/#if]
 
 ## 构建与运行

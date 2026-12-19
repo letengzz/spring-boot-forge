@@ -51,4 +51,25 @@ class ProductApiIntegrationTest {
                 .expectBody(String.class)
                 .value(body -> assertThat(body).contains("VirtualThread"));
     }
+
+    @Test
+    void frameworkErrorsKeepHttpSemantics() {
+        client.get().uri("/api/does-not-exist")
+                .exchange()
+                .expectStatus().isNotFound()
+                .expectBody(String.class)
+                .value(body -> assertThat(body).contains("\"code\":404"));
+
+        client.get().uri("/api/products/not-a-uuid")
+                .exchange()
+                .expectStatus().isBadRequest()
+                .expectBody(String.class)
+                .value(body -> assertThat(body).contains("\"code\":400"));
+
+        client.delete().uri("/api/products")
+                .exchange()
+                .expectStatus().isEqualTo(405)
+                .expectBody(String.class)
+                .value(body -> assertThat(body).contains("\"code\":405"));
+    }
 }
