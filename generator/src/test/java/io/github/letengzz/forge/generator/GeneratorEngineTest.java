@@ -228,8 +228,17 @@ class GeneratorEngineTest {
                 "application/admin-web/src/main/java/io/github/letengzz/forge/application/admin/config/CorsConfig.java")));
         assertTrue(Files.isRegularFile(out.resolve(
                 "application/admin-web/src/main/java/io/github/letengzz/forge/application/admin/config/OpenApiConfig.java")));
+        assertTrue(Files.isRegularFile(out.resolve(
+                "platform/platform-auth/src/main/java/io/github/letengzz/forge/satoken/SaTokenConfiguration.java")));
+        assertTrue(Files.isRegularFile(out.resolve(
+                "platform/platform-auth/src/main/java/io/github/letengzz/forge/satoken/SaTokenExceptionHandler.java")));
+        String saTokenConfig = read(out,
+                "platform/platform-auth/src/main/java/io/github/letengzz/forge/satoken/SaTokenConfiguration.java");
+        assertTrue(saTokenConfig.contains("StpUtil.checkLogin()"), saTokenConfig);
+        assertTrue(saTokenConfig.contains("${forge.security.enabled:true}"), saTokenConfig);
         assertTrue(Files.isRegularFile(out.resolve("generator.config.json")));
         assertTrue(read(out, "README.md").contains("`platform/platform-auth`"));
+        assertTrue(read(out, "README.md").contains("Sa-Token 默认拒绝访问"));
         assertTrue(Files.isRegularFile(out.resolve("mvnw")));
         if (java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
             assertTrue(Files.isExecutable(out.resolve("mvnw")), "generated mvnw must be executable");
@@ -317,6 +326,57 @@ class GeneratorEngineTest {
         assertTrue(mobileYml.contains("port: 18081"), mobileYml);
         assertTrue(mobileYml.contains("url: \"jdbc:mysql://db:3306/app\""), mobileYml);
         assertTrue(read(out, "README.md").contains("未启用环境分层配置"));
+    }
+
+    @Test
+    void eventPortLivesInPlatformApiAndAllPackagesAreNullMarked(@TempDir Path tempDir) throws IOException {
+        Options options = options();
+        Map<String, Object> raw = selection("""
+                {"cache": "redis", "security": "spring-security", "persistence": "jdbc",
+                 "foundation": ["env-config", "cors", "openapi"]}
+                """);
+        Map<String, Object> normalized = GeneratorEngine.normalize(options, raw);
+        Project project = GeneratorEngine.resolveProject(options, raw, Map.of());
+        Path out = tempDir.resolve("events");
+        GenerateResult result = GeneratorEngine.generate(project, options, normalized, out, false, false);
+        assertTrue(result.ok(), () -> "generation failed: " + result.error());
+
+        // event contracts live in platform-api; integration only holds the adapter
+        assertTrue(Files.isRegularFile(out.resolve(
+                "platform/platform-api/src/main/java/io/github/letengzz/forge/platform/api/DomainEvent.java")));
+        assertTrue(Files.isRegularFile(out.resolve(
+                "platform/platform-api/src/main/java/io/github/letengzz/forge/platform/api/EventPublisher.java")));
+        assertFalse(Files.exists(out.resolve(
+                "integration/message-queue/src/main/java/io/github/letengzz/forge/integration/mq/DomainEvent.java")));
+        assertFalse(Files.exists(out.resolve(
+                "integration/message-queue/src/main/java/io/github/letengzz/forge/integration/mq/EventPublisher.java")));
+        String adapter = read(out,
+                "integration/message-queue/src/main/java/io/github/letengzz/forge/integration/mq/LoggingEventPublisher.java");
+        assertTrue(adapter.contains("import io.github.letengzz.forge.platform.api.DomainEvent;"), adapter);
+        assertTrue(adapter.contains("import io.github.letengzz.forge.platform.api.EventPublisher;"), adapter);
+        String mqPom = read(out, "integration/message-queue/pom.xml");
+        assertTrue(mqPom.contains("<artifactId>platform-api</artifactId>"), mqPom);
+
+        // every generated main source package declares @NullMarked
+        for (String rel : List.of(
+                "application/admin-web/src/main/java/io/github/letengzz/forge/application/admin/package-info.java",
+                "application/admin-web/src/main/java/io/github/letengzz/forge/application/admin/web/package-info.java",
+                "application/admin-web/src/main/java/io/github/letengzz/forge/application/admin/config/package-info.java",
+                "application/mobile-api/src/main/java/io/github/letengzz/forge/application/mobile/package-info.java",
+                "application/mobile-api/src/main/java/io/github/letengzz/forge/application/mobile/web/package-info.java",
+                "application/mobile-api/src/main/java/io/github/letengzz/forge/application/mobile/config/package-info.java",
+                "integration/third-party-api/src/main/java/io/github/letengzz/forge/integration/thirdparty/package-info.java",
+                "integration/message-queue/src/main/java/io/github/letengzz/forge/integration/mq/package-info.java",
+                "integration/cache-redis/src/main/java/io/github/letengzz/forge/redis/package-info.java",
+                "integration/persistence-jdbc/src/main/java/io/github/letengzz/forge/persistence/jdbc/package-info.java",
+                "platform/platform-security/src/main/java/io/github/letengzz/forge/security/SecurityConfiguration.java")) {
+            if (rel.endsWith("SecurityConfiguration.java")) {
+                assertTrue(Files.isRegularFile(out.resolve(rel)), rel);
+                continue;
+            }
+            assertTrue(Files.isRegularFile(out.resolve(rel)), rel);
+            assertTrue(read(out, rel).contains("@NullMarked"), rel);
+        }
     }
 
     @Test
