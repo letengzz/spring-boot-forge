@@ -16,7 +16,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
 @AutoConfigureMockMvc(addFilters = false)
-@WebMvcTest(MobileProductController.class)
+@WebMvcTest(value = MobileProductController.class, properties = "forge.security.enabled=false")
 class MobileProductControllerTest {
 
     @Autowired

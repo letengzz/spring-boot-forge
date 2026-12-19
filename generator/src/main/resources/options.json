@@ -48,7 +48,7 @@
       "label": "安全认证",
       "multiple": false,
       "default": "none",
-      "desc": "三选一：不启用 / Spring Security / Sa-Token。两者互斥，不会同时生成；分别对应 platform/platform-security 与 platform/platform-auth。",
+      "desc": "三选一：不启用 / Spring Security / Sa-Token。两者互斥，不会同时生成；分别对应 platform/platform-security 与 platform/platform-auth，默认均拒绝未认证访问（forge.security.enabled=false 可关闭）。",
       "options": [
         {
           "value": "none",
@@ -69,7 +69,7 @@
         {
           "value": "sa-token",
           "label": "Sa-Token",
-          "desc": "sa-token-spring-boot4-starter 1.46.0（官方支持 Boot 4），注解驱动，生成 platform/platform-auth",
+          "desc": "sa-token-spring-boot4-starter 1.46.0（官方支持 Boot 4），默认登录拦截与统一 401/403 信封，生成 platform/platform-auth",
           "module": "platform/platform-auth",
           "deps": [
             { "groupId": "cn.dev33", "artifactId": "sa-token-spring-boot4-starter", "version": "1.46.0" }
