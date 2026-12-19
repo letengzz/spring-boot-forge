@@ -1,12 +1,12 @@
 {
-  "version": "1.0.0",
+  "version": "2.0.0",
   "groups": [
     {
       "key": "cache",
       "label": "缓存",
       "multiple": false,
       "default": "none",
-      "desc": "是否引入 Redis。选中后生成独立模块 forge-redis，含连接配置与 StringRedisTemplate 用法示例。",
+      "desc": "是否引入 Redis。选中后在 integration/ 下生成 cache-redis 模块，含连接配置与 StringRedisTemplate 用法示例。",
       "options": [
         {
           "value": "none",
@@ -19,8 +19,8 @@
         {
           "value": "redis",
           "label": "Redis",
-          "desc": "spring-boot-starter-data-redis（Boot 4 官方 starter）",
-          "module": "forge-redis",
+          "desc": "spring-boot-starter-data-redis（Boot 4 官方 starter），落盘 integration/cache-redis",
+          "module": "integration/cache-redis",
           "deps": [
             { "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-data-redis" }
           ],
@@ -33,7 +33,7 @@
       "label": "安全框架",
       "multiple": false,
       "default": "none",
-      "desc": "Spring Security 7。与 Sa-Token 同时选中会给出冲突提示（过滤器链叠加）。",
+      "desc": "Spring Security 7。落盘 platform/platform-security。与 Sa-Token 同时选中会给出冲突提示（过滤器链叠加）。",
       "options": [
         {
           "value": "none",
@@ -46,8 +46,8 @@
         {
           "value": "spring-security",
           "label": "Spring Security",
-          "desc": "spring-boot-starter-security，含最小 SecurityFilterChain",
-          "module": "forge-security",
+          "desc": "spring-boot-starter-security，含最小 SecurityFilterChain，落盘 platform/platform-security",
+          "module": "platform/platform-security",
           "deps": [
             { "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security" }
           ],
@@ -60,7 +60,7 @@
       "label": "认证方案",
       "multiple": false,
       "default": "none",
-      "desc": "Sa-Token 1.46.0 起官方支持 Spring Boot 4，使用 sa-token-spring-boot4-starter。",
+      "desc": "Sa-Token 1.46.0 起官方支持 Spring Boot 4，落盘 platform/platform-auth。",
       "options": [
         {
           "value": "none",
@@ -73,8 +73,8 @@
         {
           "value": "sa-token",
           "label": "Sa-Token",
-          "desc": "cn.dev33:sa-token-spring-boot4-starter:1.46.0",
-          "module": "forge-sa-token",
+          "desc": "cn.dev33:sa-token-spring-boot4-starter:1.46.0，落盘 platform/platform-auth",
+          "module": "platform/platform-auth",
           "deps": [
             { "groupId": "cn.dev33", "artifactId": "sa-token-spring-boot4-starter", "version": "1.46.0" }
           ],
@@ -87,7 +87,7 @@
       "label": "持久化",
       "multiple": false,
       "default": "none",
-      "desc": "生成独立模块 forge-persistence-*，内置 H2 内存库示例，开箱可跑。",
+      "desc": "落盘 integration/persistence-*，内置 H2 内存库示例，开箱可跑。",
       "options": [
         {
           "value": "none",
@@ -100,8 +100,8 @@
         {
           "value": "jdbc",
           "label": "Spring JDBC",
-          "desc": "spring-boot-starter-jdbc + JdbcClient 示例",
-          "module": "forge-persistence-jdbc",
+          "desc": "spring-boot-starter-jdbc + JdbcClient 示例，落盘 integration/persistence-jdbc",
+          "module": "integration/persistence-jdbc",
           "deps": [
             { "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-jdbc" },
             { "groupId": "com.h2database", "artifactId": "h2", "scope": "runtime" }
@@ -111,8 +111,8 @@
         {
           "value": "jpa",
           "label": "Spring Data JPA",
-          "desc": "Hibernate 7 + spring-boot-starter-data-jpa",
-          "module": "forge-persistence-jpa",
+          "desc": "Hibernate 7 + spring-boot-starter-data-jpa，落盘 integration/persistence-jpa",
+          "module": "integration/persistence-jpa",
           "deps": [
             { "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-data-jpa" },
             { "groupId": "com.h2database", "artifactId": "h2", "scope": "runtime" }
@@ -122,8 +122,8 @@
         {
           "value": "mybatis-plus",
           "label": "MyBatis-Plus",
-          "desc": "com.baomidou:mybatis-plus-spring-boot4-starter:3.5.19（3.5.13+ 支持 Boot 4）",
-          "module": "forge-persistence-mybatis-plus",
+          "desc": "com.baomidou:mybatis-plus-spring-boot4-starter:3.5.19，落盘 integration/persistence-mybatis-plus",
+          "module": "integration/persistence-mybatis-plus",
           "deps": [
             { "groupId": "com.baomidou", "artifactId": "mybatis-plus-spring-boot4-starter", "version": "3.5.19" },
             { "groupId": "com.h2database", "artifactId": "h2", "scope": "runtime" }
@@ -137,28 +137,33 @@
       "label": "基础配置",
       "multiple": true,
       "default": ["env-config", "cors"],
-      "desc": "通用工程能力：环境分层、跨域、OpenAPI 文档、结构化日志。不产生独立模块，直接落到 forge-app。",
+      "desc": "通用工程能力：环境分层、跨域、OpenAPI 文档、结构化日志。不产生独立模块，落到两个交付应用。",
       "options": [
         {
           "value": "env-config",
           "label": "环境分层配置",
-          "desc": "生成 application-dev.yml / application-prod.yml，敏感值走环境变量",
+          "desc": "生成 application-dev.yml / application-prod.yml，敏感值走环境变量；两个交付应用各一份",
           "module": null,
           "deps": [],
           "config": "",
           "files": [
-            "forge-app/src/main/resources/application-dev.yml",
-            "forge-app/src/main/resources/application-prod.yml"
+            "application/admin-web/src/main/resources/application-dev.yml",
+            "application/admin-web/src/main/resources/application-prod.yml",
+            "application/mobile-api/src/main/resources/application-dev.yml",
+            "application/mobile-api/src/main/resources/application-prod.yml"
           ]
         },
         {
           "value": "cors",
           "label": "跨域配置",
-          "desc": "生成 CorsConfig.java，允许的前端来源由 CORS_ALLOWED_ORIGINS 控制",
+          "desc": "生成 CorsConfig.java，允许的前端来源由 CORS_ALLOWED_ORIGINS 控制；两个交付应用各一份",
           "module": null,
           "deps": [],
           "config": "",
-          "files": ["forge-app/src/main/java/io/github/letengzz/forge/config/CorsConfig.java"]
+          "files": [
+            "application/admin-web/src/main/java/io/github/letengzz/forge/application/admin/config/CorsConfig.java",
+            "application/mobile-api/src/main/java/io/github/letengzz/forge/application/mobile/config/CorsConfig.java"
+          ]
         },
         {
           "value": "openapi",
@@ -170,7 +175,9 @@
             { "groupId": "org.springdoc", "artifactId": "springdoc-openapi-starter-webmvc-ui", "version": "3.1.1" }
           ],
           "config": "springdoc:\n  api-docs:\n    path: /v3/api-docs\n  swagger-ui:\n    path: /swagger-ui.html",
-          "files": ["forge-app/src/main/java/io/github/letengzz/forge/config/OpenApiConfig.java"]
+          "files": [
+            "application/admin-web/src/main/java/io/github/letengzz/forge/application/admin/config/OpenApiConfig.java"
+          ]
         },
         {
           "value": "structured-logging",

@@ -1,0 +1,26 @@
+spring:
+  application:
+    name: mobile-api
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    default-property-inclusion: non_null
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+logging:
+  level:
+    io.github.letengzz: INFO
+
+# >>> TEMPLATE:MODULE_CONFIG
+# 选中模块后，引导器在此写入各模块的默认配置（可手工覆盖）
+# <<< TEMPLATE:MODULE_CONFIG

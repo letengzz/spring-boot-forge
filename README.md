@@ -1,10 +1,10 @@
 # spring-boot-forge
 
-🔨 参照 [nuxt-shuttle](https://github.com/) 的**自举式模板**思路，用 Spring Boot 4 实现的模块化骨架：
+🔨 参照 [nuxt-shuttle](https://github.com/) 的**自举式模板**思路，用 Spring Boot 4 实现的分层模块化骨架：
 启动向导 → 浏览器点选模块 → 初始化引擎改写配置、落盘模块、移除向导自身 → 交付一份干净的普通 Spring Boot 工程。
 
 ```
-克隆 → mvn install → 启动向导 → 网页点选 → 初始化 → 得到自己的工程
+克隆 → mvn install → 启动向导 → 网页点选 → 初始化 → 得到自己的分层工程
 ```
 
 ## 为什么是自举而不是生成器
@@ -28,23 +28,33 @@
 
 ## 目录结构
 
+先按**职责分组**，组内再细分。每一层都是一个聚合 POM，交付形态是两个可独立运行的应用。
+
 ```
 spring-boot-forge/
-├── pom.xml                       # 父 POM，含 TEMPLATE:MODULES / TEMPLATE:DEPENDENCIES 区间
-├── forge-common/                 # 保留：ApiResponse / ErrorCode / ApiException
-├── forge-app/                    # 保留：Web、校验、异常处理、测试，含 TEMPLATE:APP_DEPENDENCIES
+├── pom.xml                       # 父 POM：TEMPLATE:MODULES / TEMPLATE:DEPENDENCIES 区间
+├── platform/                     # 平台基础
+│   ├── platform-api/             # 统一响应、错误码、领域异常（对外契约）
+│   ├── platform-common/          # 通用工具与约定
+│   ├── platform-core/            # 横切 web 约定、异常处理、运行时探针
+│   └── (可选) platform-security/ platform-auth/
+├── business/                     # 业务中心
+│   ├── user-center/              # 用户领域
+│   └── product-center/           # 商品领域
+├── integration/                  # 外部集成
+│   ├── third-party-api/          # Spring 7 声明式 HTTP 客户端 (@HttpExchange)
+│   ├── message-queue/            # 事件发布抽象，默认日志实现
+│   └── (可选) cache-redis/ persistence-jdbc/ persistence-jpa/ persistence-mybatis-plus/
+├── application/                  # 交付形态（共享依赖与 marker）
+│   ├── admin-web/                # 管理后台 Web API，完整字段 + API 版本控制
+│   └── mobile-api/               # 移动端精简 API，只暴露摘要
 ├── forge-init/                   # 保留：初始化引擎、options.json 候选清单、CLI
 ├── forge-wizard/                 # 引导区：浏览器选择页 + 受限本地 API（初始化后删除）
 ├── forge-templates/              # 保留：模块与文件模板（引擎按选择复制）
-│   ├── modules/forge-redis/
-│   ├── modules/forge-security/
-│   ├── modules/forge-sa-token/
-│   ├── modules/forge-persistence-jdbc/
-│   ├── modules/forge-persistence-jpa/
-│   ├── modules/forge-persistence-mybatis-plus/
-│   └── files/                    # 环境分层、CORS、OpenAPI 等基础配置文件
 └── README.md
 ```
+
+**依赖方向**：`application → platform / business / integration`，`business → platform`，`integration` 独立。
 
 ## 快速开始
 
@@ -58,19 +68,22 @@ spring-boot-forge/
 
 ```bash
 ./mvnw clean verify
-./mvnw -pl forge-app spring-boot:run
+./mvnw -pl application/admin-web spring-boot:run
 curl http://localhost:8080/api/system/thread   # 确认虚拟线程生效
+# 另一个交付形态
+./mvnw -pl application/mobile-api spring-boot:run -Dspring-boot.run.arguments=--server.port=8081
+curl http://localhost:8081/api/m/products
 ```
 
 ## 可选模块
 
-| 分组 | 选项 | 产物模块 | 说明 |
-| --- | --- | --- | --- |
-| 缓存 | none / **Redis** | `forge-redis` | `spring-boot-starter-data-redis`，含 `StringRedisTemplate` 示例 |
-| 安全框架 | none / **Spring Security** | `forge-security` | Boot 4 的 `spring-boot-starter-security`，最小 `SecurityFilterChain` |
-| 认证方案 | none / **Sa-Token** | `forge-sa-token` | `sa-token-spring-boot4-starter` 1.46.0（1.45+ 才支持 Boot 4） |
-| 持久化 | none / **JDBC** / **JPA** / **MyBatis-Plus** | `forge-persistence-*` | H2 内存库开箱可跑；MP 用 `mybatis-plus-spring-boot4-starter` 3.5.19 |
-| 基础配置 | 环境分层 / CORS / OpenAPI / 结构化日志 | 直接落到 `forge-app` | 多选；OpenAPI 用 springdoc 3.1.1（2.x 不兼容 Boot 4） |
+| 分组 | 选项 | 落盘位置 | 归属层 | 说明 |
+| --- | --- | --- | --- | --- |
+| 缓存 | none / **Redis** | `integration/cache-redis` | integration | `spring-boot-starter-data-redis`，含 `StringRedisTemplate` 示例 |
+| 安全框架 | none / **Spring Security** | `platform/platform-security` | platform | Boot 4 的 `spring-boot-starter-security`，最小 `SecurityFilterChain` |
+| 认证方案 | none / **Sa-Token** | `platform/platform-auth` | platform | `sa-token-spring-boot4-starter` 1.46.0（1.45+ 才支持 Boot 4） |
+| 持久化 | none / **JDBC** / **JPA** / **MyBatis-Plus** | `integration/persistence-*` | integration | H2 内存库开箱可跑；MP 用 `mybatis-plus-spring-boot4-starter` 3.5.19 |
+| 基础配置 | 环境分层 / CORS / OpenAPI / 结构化日志 | 两个 `application/*` | application | 多选；OpenAPI 用 springdoc 3.1.1（2.x 不兼容 Boot 4） |
 
 向导会提示冲突规则（例如同时勾选 Spring Security 与 Sa-Token），但不会替你做决定。
 
@@ -111,14 +124,15 @@ curl http://localhost:8080/api/system/thread   # 确认虚拟线程生效
 | --- | --- | --- |
 | 1 | `plan` | 校验选择 → 归一化排序 → 规则提示 → 变更计划（不写盘） |
 | 2 | `snapshot` | `.init-backup/<timestamp>/` 完整副本（排除 `.git` / `target`） |
-| 3 | `apply` | 改写 marker 区间、按选择落盘模块与文件、删除 `forge-wizard/`、写回执与锁 |
-| 4 | `verify` | 6 项断言：模块区间、依赖区间、模块目录、模板文件、向导移除、回执存在 |
+| 3 | `apply` | 改写 marker 区间、按选择落盘分层模块与文件、删除 `forge-wizard/`、写回执与锁 |
+| 4 | `verify` | 9 项断言：四层区间、两个分组区间、应用依赖区间、两个应用配置、模块目录、模板文件、向导移除、回执 |
 
 模板文件用成对 marker 圈出可写区间，**区间外的手写区逐字节不动**：
 
 - `pom.xml`：`TEMPLATE:MODULES`、`TEMPLATE:DEPENDENCIES`
-- `forge-app/pom.xml`：`TEMPLATE:APP_DEPENDENCIES`
-- `forge-app/src/main/resources/application.yml`：`TEMPLATE:MODULE_CONFIG`
+- `platform/pom.xml` / `integration/pom.xml`：`TEMPLATE:GROUP_MODULES`
+- `application/pom.xml`：`TEMPLATE:APP_DEPENDENCIES`（两个交付应用继承）
+- `application/admin-web/.../application.yml`、`application/mobile-api/.../application.yml`：`TEMPLATE:MODULE_CONFIG`
 
 ## 五道安全闸
 
@@ -131,12 +145,7 @@ curl http://localhost:8080/api/system/thread   # 确认虚拟线程生效
 ## 骨架自带约定
 
 - record DTO + JSpecify 空安全 + 统一 `ApiResponse`
-- Spring Framework 7 API 版本控制：`API-Version` Header（默认 v1，v2 返回完整 `Widget`）
+- Spring Framework 7 API 版本控制：`API-Version` Header（默认 v1，v2 返回完整 `Product`）
+- 声明式 HTTP 客户端（`@HttpExchange`）与事件发布抽象（默认日志实现）
 - 虚拟线程：`spring.threads.virtual.enabled=true`
 - 测试：`MockMvcTester`、`RestTestClient`、`@MockitoBean`（`@MockBean` 在 Boot 4 已移除）
-
-## 验证过的组合
-
-- Redis + Sa-Token + JPA + 全部基础配置 → `mvn clean verify` 通过（6 测试）
-- Spring Security + MyBatis-Plus + 部分基础配置 → `mvn clean verify` 通过（6 测试）
-- 向导 API：403（无令牌）、400（非法选择）、schema / plan / status 正常

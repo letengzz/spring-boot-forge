@@ -156,7 +156,7 @@ document.getElementById('btn-init').onclick = async () => {
     if (result.ok) {
       log.textContent += '\n✅ 初始化完成。按提示重新构建项目即可。\n';
       showResult('初始化完成', `<pre>${escapeHtml(log.textContent)}</pre>
-        <p>下一步：<code>./mvnw clean verify</code>，然后 <code>./mvnw -pl forge-app spring-boot:run</code></p>`);
+        <p>下一步：<code>./mvnw clean verify</code>，然后 <code>./mvnw -pl application/admin-web spring-boot:run</code>（管理后台）或 <code>./mvnw -pl application/mobile-api spring-boot:run</code>（移动端）</p>`);
     } else {
       showResult('初始化失败', `<div class="err">${escapeHtml(result.error || '未知错误')}</div><pre>${escapeHtml(log.textContent)}</pre>`);
     }

@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: mobile-api-dev
+
+logging:
+  level:
+    io.github.letengzz: DEBUG
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: '*'

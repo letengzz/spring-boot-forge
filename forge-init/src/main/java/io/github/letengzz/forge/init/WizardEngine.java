@@ -33,6 +33,9 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Bootstrap engine. The plan is a pure function of (options, selection); the
  * five-stage pipeline only writes after the plan is complete and validated.
+ *
+ * Modules are addressed by layered paths such as integration/cache-redis,
+ * which carry both the drop location and the owning group POM.
  */
 public final class WizardEngine {
 
@@ -40,6 +43,21 @@ public final class WizardEngine {
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
     private static final DateTimeFormatter STAMP =
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneId.systemDefault());
+
+    /** Fixed four-layer aggregators plus the retained engine; wizard is removed on init. */
+    private static final List<String> BASE_MODULES =
+            List.of("platform", "business", "integration", "application", "forge-init");
+
+    /** Optional modules may only attach to these two groups (candidate whitelist). */
+    private static final Map<String, String> GROUP_POMS =
+            Map.of("platform", "platform/pom.xml", "integration", "integration/pom.xml");
+
+    /** Module configuration is applied to every delivery application. */
+    private static final List<String> APP_CONFIGS = List.of(
+            "application/admin-web/src/main/resources/application.yml",
+            "application/mobile-api/src/main/resources/application.yml");
+
+    private static final String APP_POM = "application/pom.xml";
 
     private WizardEngine() {
     }
@@ -131,6 +149,17 @@ public final class WizardEngine {
         return result;
     }
 
+    /** Last path segment of a layered module path: integration/cache-redis -> cache-redis. */
+    private static String artifactOf(String modulePath) {
+        int slash = modulePath.lastIndexOf('/');
+        return slash < 0 ? modulePath : modulePath.substring(slash + 1);
+    }
+
+    private static String groupOf(String modulePath) {
+        int slash = modulePath.indexOf('/');
+        return slash < 0 ? "" : modulePath.substring(0, slash);
+    }
+
     /** L3: rule matching. Hits are advisory; block-level hits are rejected by the caller. */
     public static List<RuleHit> ruleHits(Options options, Map<String, Object> selection) {
         List<RuleHit> hits = new ArrayList<>();
@@ -165,8 +194,9 @@ public final class WizardEngine {
         for (Option option : chosen) {
             if (option.module() != null && !modules.contains(option.module())) {
                 modules.add(option.module());
-                managed.add(new Dep(GROUP_ID, option.module(), "${project.version}", null));
-                appDeps.add(new Dep("${project.groupId}", option.module(), null, null));
+                String artifact = artifactOf(option.module());
+                managed.add(new Dep(GROUP_ID, artifact, "${project.version}", null));
+                appDeps.add(new Dep("${project.groupId}", artifact, null, null));
             }
             appDeps.addAll(option.safeAppDeps());
             templateFiles.addAll(option.safeFiles());
@@ -176,10 +206,8 @@ public final class WizardEngine {
         }
 
         StringBuilder config = new StringBuilder();
-        for (Option option : chosen) {
-            if (option.config() != null && !option.config().isBlank()) {
-                config.append("---\n# ").append(option.value()).append('\n').append(option.config()).append('\n');
-            }
+        for (String block : configBlocks) {
+            config.append("---\n").append(block).append('\n');
         }
         return new Plan(
                 List.copyOf(modules),
@@ -191,14 +219,28 @@ public final class WizardEngine {
                 ruleHits(options, selection));
     }
 
-    private static String renderModules(List<String> modules) {
-        List<String> all = new ArrayList<>(List.of("forge-common", "forge-app", "forge-init"));
-        all.addAll(modules);
+    private static String renderBaseModules() {
         StringBuilder sb = new StringBuilder("<modules>");
-        for (String module : all) {
+        for (String module : BASE_MODULES) {
             sb.append("\n  <module>").append(module).append("</module>");
         }
         return sb.append("\n</modules>").toString();
+    }
+
+    /** Child module names for one group's TEMPLATE:GROUP_MODULES section. */
+    private static String renderGroupModules(List<String> modules, String group) {
+        StringBuilder sb = new StringBuilder();
+        List<String> children = modules.stream()
+                .filter(module -> group.equals(groupOf(module)))
+                .map(WizardEngine::artifactOf)
+                .toList();
+        for (String child : children) {
+            sb.append("<module>").append(child).append("</module>");
+            if (child != children.get(children.size() - 1)) {
+                sb.append('\n');
+            }
+        }
+        return sb.toString();
     }
 
     private static String renderDependencies(List<Dep> deps, boolean includeVersion) {
@@ -277,27 +319,39 @@ public final class WizardEngine {
             Path parentPom = root.resolve("pom.xml");
             String parentText = Files.readString(parentPom);
             parentText = MarkerRewriter.rewrite(parentText,
-                    xmlBegin("MODULES"), xmlEnd("MODULES"), renderModules(plan.modules()));
+                    xmlBegin("MODULES"), xmlEnd("MODULES"), renderBaseModules());
             parentText = MarkerRewriter.rewrite(parentText,
                     xmlBegin("DEPENDENCIES"), xmlEnd("DEPENDENCIES"),
                     renderDependencies(plan.managedDependencies(), true));
             Files.writeString(parentPom, parentText);
-            steps.add("改写父 POM：模块与依赖管理");
+            steps.add("改写父 POM：四层聚合区间与依赖管理");
 
-            Path appPom = root.resolve("forge-app/pom.xml");
+            for (Map.Entry<String, String> entry : GROUP_POMS.entrySet()) {
+                Path groupPom = root.resolve(entry.getValue());
+                String text = Files.readString(groupPom);
+                text = MarkerRewriter.rewrite(text,
+                        xmlBegin("GROUP_MODULES"), xmlEnd("GROUP_MODULES"),
+                        renderGroupModules(plan.modules(), entry.getKey()));
+                Files.writeString(groupPom, text);
+                steps.add("改写分组 POM：" + entry.getValue() + " 的可选模块区间");
+            }
+
+            Path appPom = root.resolve(APP_POM);
             String appText = Files.readString(appPom);
             appText = MarkerRewriter.rewrite(appText,
                     xmlBegin("APP_DEPENDENCIES"), xmlEnd("APP_DEPENDENCIES"),
                     renderDependencies(plan.appDependencies(), true));
             Files.writeString(appPom, appText);
-            steps.add("改写 forge-app/pom.xml：按需依赖");
+            steps.add("改写 " + APP_POM + "：按需依赖（两个交付应用继承）");
 
-            Path appYaml = root.resolve("forge-app/src/main/resources/application.yml");
-            String yaml = Files.readString(appYaml);
-            yaml = MarkerRewriter.rewrite(yaml,
-                    yamlBegin("MODULE_CONFIG"), yamlEnd("MODULE_CONFIG"), renderConfig(plan.configFragment()));
-            Files.writeString(appYaml, yaml);
-            steps.add("改写 application.yml：模块配置");
+            for (String config : APP_CONFIGS) {
+                Path yamlPath = root.resolve(config);
+                String yaml = Files.readString(yamlPath);
+                yaml = MarkerRewriter.rewrite(yaml,
+                        yamlBegin("MODULE_CONFIG"), yamlEnd("MODULE_CONFIG"), renderConfig(plan.configFragment()));
+                Files.writeString(yamlPath, yaml);
+            }
+            steps.add("改写两个交付应用的 application.yml：模块配置");
 
             Path templates = root.resolve("forge-templates");
             for (String module : plan.templateModules()) {
@@ -338,7 +392,7 @@ public final class WizardEngine {
             if (!problems.isEmpty()) {
                 return new InitResult(false, plan, steps, String.join("；", problems));
             }
-            steps.add("校验通过：6 项断言");
+            steps.add("校验通过：9 项断言");
             return new InitResult(true, plan, steps, null);
         } catch (Exception exception) {
             return new InitResult(false, null, List.of(), exception.getMessage());
@@ -352,15 +406,32 @@ public final class WizardEngine {
             String parentText = Files.readString(root.resolve("pom.xml"));
             String modules = MarkerRewriter.read(parentText,
                     xmlBegin("MODULES"), xmlEnd("MODULES"));
-            if (modules == null || plan.modules().stream().anyMatch(m -> !modules.contains("<module>" + m + "</module>"))) {
-                problems.add("父 POM 模块区间与计划不一致");
+            if (modules == null || BASE_MODULES.stream()
+                    .anyMatch(m -> !modules.contains("<module>" + m + "</module>"))) {
+                problems.add("父 POM 四层区间与预期不一致");
             }
-            String appText = Files.readString(root.resolve("forge-app/pom.xml"));
+            for (Map.Entry<String, String> entry : GROUP_POMS.entrySet()) {
+                String text = Files.readString(root.resolve(entry.getValue()));
+                String body = MarkerRewriter.read(text,
+                        xmlBegin("GROUP_MODULES"), xmlEnd("GROUP_MODULES"));
+                if (body == null || plan.modules().stream()
+                        .filter(module -> entry.getKey().equals(groupOf(module)))
+                        .anyMatch(module -> !body.contains("<module>" + artifactOf(module) + "</module>"))) {
+                    problems.add("分组区间与计划不一致：" + entry.getValue());
+                }
+            }
+            String appText = Files.readString(root.resolve(APP_POM));
             String deps = MarkerRewriter.read(appText,
                     xmlBegin("APP_DEPENDENCIES"), xmlEnd("APP_DEPENDENCIES"));
             if (deps == null || plan.appDependencies().stream()
                     .anyMatch(d -> !deps.contains("<artifactId>" + d.artifactId() + "</artifactId>"))) {
-                problems.add("forge-app 依赖区间与计划不一致");
+                problems.add(APP_POM + " 依赖区间与计划不一致");
+            }
+            for (String config : APP_CONFIGS) {
+                String yaml = Files.readString(root.resolve(config));
+                if (MarkerRewriter.read(yaml, yamlBegin("MODULE_CONFIG"), yamlEnd("MODULE_CONFIG")) == null) {
+                    problems.add("应用配置 marker 缺失：" + config);
+                }
             }
             for (String module : plan.templateModules()) {
                 if (!Files.isDirectory(root.resolve(module))) {

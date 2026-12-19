@@ -16,16 +16,19 @@
     <version>0.0.1-SNAPSHOT</version>
     <packaging>pom</packaging>
     <name>forge-parent</name>
-    <description>Modular Spring Boot 4 skeleton with compose-on-demand modules</description>
+    <description>Layered Spring Boot 4 skeleton: platform / business / integration / application</description>
 
     <!--
       引导器只替换下面 marker 之间的内容；区间外的手写区逐字节不动。
       >>> TEMPLATE:MODULES 由初始化引擎根据选择重写（见 forge-init/options.json）。
+      四层分组是固定聚合节点，可选模块登记在各分组 pom 的 TEMPLATE:GROUP_MODULES 区间。
     -->
     <!-- >>> TEMPLATE:MODULES -->
     <modules>
-        <module>forge-common</module>
-        <module>forge-app</module>
+        <module>platform</module>
+        <module>business</module>
+        <module>integration</module>
+        <module>application</module>
         <module>forge-init</module>
         <module>forge-wizard</module>
     </modules>
@@ -40,7 +43,37 @@
         <dependencies>
             <dependency>
                 <groupId>${project.groupId}</groupId>
-                <artifactId>forge-common</artifactId>
+                <artifactId>platform-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>platform-common</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>platform-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>user-center</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>product-center</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>third-party-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>message-queue</artifactId>
                 <version>${project.version}</version>
             </dependency>
 
