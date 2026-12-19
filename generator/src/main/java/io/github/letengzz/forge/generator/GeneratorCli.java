@@ -10,6 +10,7 @@ import io.github.letengzz.forge.generator.GeneratorModel.ProjectDefaults;
 import io.github.letengzz.forge.generator.GeneratorModel.RuleHit;
 import java.awt.Desktop;
 import java.io.BufferedReader;
+import java.io.Console;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
@@ -340,7 +341,7 @@ public final class GeneratorCli {
                     Map<String, Object> database = new LinkedHashMap<>();
                     database.put("url", prompt(in, out, env + " 数据源 URL", dataSourceDefaults.url()));
                     database.put("username", prompt(in, out, env + " 数据源用户名", dataSourceDefaults.username()));
-                    database.put("password", prompt(in, out, env + " 数据源密码", dataSourceDefaults.password()));
+                    database.put("password", promptSecret(in, out, env + " 数据源密码", dataSourceDefaults.password()));
                     database.put("driver", prompt(in, out, env + " 数据源驱动", dataSourceDefaults.driver()));
                     envMap.put("datasource", database);
                 }
@@ -426,6 +427,29 @@ public final class GeneratorCli {
         }
         String trimmed = line.trim();
         return trimmed.isEmpty() ? defaultValue : trimmed;
+    }
+
+    /** Password prompt: hidden when a real console is attached, readable fallback when piped. */
+    private static String promptSecret(
+            BufferedReader in, PrintStream out, String label, String defaultValue) throws IOException {
+        Console console = System.console();
+        if (console != null) {
+            out.print(label + (defaultValue == null || defaultValue.isEmpty()
+                    ? "" : " [留空使用默认值]") + ": ");
+            out.flush();
+            char[] chars = console.readPassword();
+            if (chars == null) {
+                throw new IllegalArgumentException("交互输入已结束；请使用 --selection <file> 或 --defaults");
+            }
+            try {
+                String value = new String(chars);
+                return value.isEmpty() ? defaultValue : value;
+            } finally {
+                java.util.Arrays.fill(chars, '\0');
+            }
+        }
+        out.println("（当前不是交互终端，密码输入会回显；建议改用环境变量或 --selection 文件）");
+        return prompt(in, out, label, defaultValue);
     }
 
     private static int intPrompt(BufferedReader in, PrintStream out, String label, int defaultValue)

@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.locks.ReentrantLock;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -49,6 +50,8 @@ public final class GeneratorServer implements AutoCloseable {
     private final ExecutorService executor;
     private final Options options;
     private final byte[] page;
+    /** Serializes writes so two concurrent /api/generate calls cannot race on one output directory. */
+    private final ReentrantLock generateLock = new ReentrantLock();
 
     private GeneratorServer(HttpServer server, ExecutorService executor, Options options, byte[] page) {
         this.server = server;
@@ -194,7 +197,13 @@ public final class GeneratorServer implements AutoCloseable {
             String outText = body.get("out") instanceof String text ? text.trim() : "";
             Path out = outText.isEmpty() ? Path.of(project.name()) : Path.of(outText);
             boolean force = Boolean.TRUE.equals(body.get("force"));
-            GenerateResult result = GeneratorEngine.generate(project, options, selection, out, force, false);
+            GenerateResult result;
+            generateLock.lock();
+            try {
+                result = GeneratorEngine.generate(project, options, selection, out, force, false);
+            } finally {
+                generateLock.unlock();
+            }
             respondJson(exchange, result.ok() ? 200 : 400, resultMap(result));
         } catch (IllegalArgumentException exception) {
             respondJson(exchange, 400, error(exception.getMessage()));
