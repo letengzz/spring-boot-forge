@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: forge-app
+  threads:
+    virtual:
+      enabled: true
+  mvc:
+    apiversion:
+      use:
+        header: API-Version
+      default: 1
+  jackson:
+    default-property-inclusion: non_null
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+logging:
+  level:
+    io.github.letengzz: INFO
