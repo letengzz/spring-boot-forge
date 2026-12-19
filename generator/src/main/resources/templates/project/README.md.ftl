@@ -46,6 +46,16 @@ application/   交付形态（admin-web / mobile-api，可独立启动与打包�
 
 ## 说明
 
-- 生成回执位于 `generator.config.json`，记录项目坐标、选择与规则提示。
+- 生成回执位于 `generator.config.json`，记录项目坐标、选择（密码等敏感字段已脱敏为 `***`）与规则提示；该文件已在 `.gitignore` 中忽略。
 - 可选模块只与 `platform/pom.xml`、`integration/pom.xml` 的 `<modules>` 及 `application/pom.xml` 的依赖关联，可按需增删。
+- 持久化模块自带扫描配置（JPA 的 `EntityScan`/`EnableJpaRepositories`，MyBatis 的 `MapperScan`），示例接口不会自动写入业务 Service；业务持久化需按需接线。
 - `application.yml` 中的日志级别按基础包名 `[=basePackage]` 配置，可直接调整。
+[#if springSecurity]
+- Spring Security 默认拒绝访问：仅 `/actuator/health/**`、`/actuator/info` 与 OpenAPI 文档公开，其余接口需认证且无状态；测试通过 `forge.security.enabled=false` 关闭过滤链，生产请配置真实用户源。
+[/#if]
+[#if cors]
+- CORS 来源通过 `forge.cors.allowed-origins` 配置（逗号分隔），`forge.cors.allow-credentials` 默认 `false`；开启凭据时不要使用 `*`。
+[/#if]
+[#if envConfig]
+- dev profile 不再暴露全部 Actuator 端点（限制为 health/info/metrics/loggers）；prod 默认更严格。
+[/#if]
