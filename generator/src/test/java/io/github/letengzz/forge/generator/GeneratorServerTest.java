@@ -1,13 +1,16 @@
 package io.github.letengzz.forge.generator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.letengzz.forge.generator.GeneratorModel.Options;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -29,6 +32,59 @@ class GeneratorServerTest {
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static HttpResponse<String> post(URI uri, String contentType, String origin, String body)
+            throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
+                .header("Content-Type", contentType)
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+        if (origin != null) {
+            builder.header("Origin", origin);
+        }
+        return CLIENT.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static int rawStatus(int port, String request) throws Exception {
+        try (Socket socket = new Socket("127.0.0.1", port)) {
+            socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
+            socket.getOutputStream().flush();
+            String response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            return Integer.parseInt(response.split(" ", 3)[1]);
+        }
+    }
+
+    @Test
+    void rejectsCrossSiteRequestsAndNonJsonBodies(@TempDir Path tempDir) throws Exception {
+        Options options = GeneratorEngine.loadOptions();
+        try (GeneratorServer server = GeneratorServer.start(options, 0)) {
+            URI base = server.baseUri();
+            String selection = "{\"foundation\":[]}";
+
+            // browsers cannot send application/json cross-site without a preflight
+            HttpResponse<String> plain = post(base.resolve("/api/plan"), "text/plain", null, selection);
+            assertEquals(415, plain.statusCode(), plain.body());
+            assertTrue(plain.body().contains("\"ok\":false"));
+
+            // same-origin browser requests pass
+            String origin = base.toString().replaceAll("/$", "");
+            assertEquals(200, post(base.resolve("/api/plan"), "application/json", origin, selection).statusCode());
+
+            // foreign Origin is rejected, even with a JSON content type
+            HttpResponse<String> foreign = post(base.resolve("/api/generate"),
+                    "application/json", "https://evil.example",
+                    "{\"selection\":{\"foundation\":[]},\"out\":\"" + tempDir.resolve("evil") + "\"}");
+            assertEquals(403, foreign.statusCode(), foreign.body());
+            assertFalse(Files.exists(tempDir.resolve("evil")));
+
+            // forged Host header (DNS rebinding) is rejected
+            assertEquals(403, rawStatus(server.port(),
+                    "GET /api/options HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n"));
+
+            // security headers are present
+            HttpResponse<String> page = get(base);
+            assertEquals("nosniff", page.headers().firstValue("X-Content-Type-Options").orElse(""));
+        }
     }
 
     @Test

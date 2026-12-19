@@ -92,8 +92,62 @@ class GeneratorEngineTest {
     }
 
     @Test
+    void normalizeRejectsMalformedStructure() throws IOException {
+        Options options = options();
+        // non-object sections are rejected instead of silently falling back to defaults
+        assertThrows(IllegalArgumentException.class,
+                () -> GeneratorEngine.normalize(options, Map.of("project", "oops")));
+        assertThrows(IllegalArgumentException.class,
+                () -> GeneratorEngine.normalize(options, Map.of("environments", "oops")));
+        assertThrows(IllegalArgumentException.class,
+                () -> GeneratorEngine.normalize(options, Map.of("environments", Map.of("dev", "oops"))));
+        assertThrows(IllegalArgumentException.class,
+                () -> GeneratorEngine.normalize(options,
+                        Map.of("environments", Map.of("dev", Map.of("ports", "oops")))));
+        assertThrows(IllegalArgumentException.class,
+                () -> GeneratorEngine.normalize(options,
+                        Map.of("environments", Map.of("dev",
+                                Map.of("datasource", "oops")))));
+        // typos in field names are rejected rather than ignored
+        assertThrows(IllegalArgumentException.class,
+                () -> GeneratorEngine.normalize(options, Map.of("project", Map.of("naem", "typo"))));
+        assertThrows(IllegalArgumentException.class,
+                () -> GeneratorEngine.normalize(options,
+                        Map.of("environments", Map.of("dev", Map.of("portz", 1)))));
+        assertThrows(IllegalArgumentException.class,
+                () -> GeneratorEngine.normalize(options,
+                        Map.of("environments", Map.of("dev",
+                                Map.of("ports", Map.of("web", 8080))))));
+        assertThrows(IllegalArgumentException.class,
+                () -> GeneratorEngine.normalize(options,
+                        Map.of("persistence", "jpa", "environments", Map.of("dev",
+                                Map.of("datasource", Map.of("usr", "typo"))))));
+        // two apps in the same environment must not share a port
+        assertThrows(IllegalArgumentException.class,
+                () -> GeneratorEngine.normalize(options,
+                        Map.of("environments", Map.of("dev",
+                                Map.of("ports", Map.of("admin-web", 18000, "mobile-api", 18000))))));
+        // datasource without persistence is contradictory
+        assertThrows(IllegalArgumentException.class,
+                () -> GeneratorEngine.normalize(options,
+                        Map.of("environments", Map.of("dev",
+                                Map.of("datasource", Map.of("url", "jdbc:h2:mem:x"))))));
+
+        // the same port may be reused across environments (profiles are exclusive)
+        Map<String, Object> sharedAcrossEnvs = GeneratorEngine.normalize(options, selection("""
+                {"environments": {
+                   "dev": {"ports": {"admin-web": 18000, "mobile-api": 18001}},
+                   "prod": {"ports": {"admin-web": 18000, "mobile-api": 18001}}
+                 }}
+                """));
+        assertTrue(sharedAcrossEnvs.containsKey("environments"));
+    }
+
+    @Test
     void resolveProjectDerivesPackageAndAppliesOverrides() throws IOException {
         Options options = options();
+        assertThrows(IllegalArgumentException.class,
+                () -> GeneratorEngine.resolveProject(options, Map.of("project", "oops"), Map.of()));
         Project defaults = GeneratorEngine.resolveProject(options, Map.of(), Map.of());
         assertEquals("forge", defaults.name());
         assertEquals("io.github.letengzz", defaults.groupId());
@@ -301,6 +355,59 @@ class GeneratorEngineTest {
     }
 
     @Test
+    void forceCleansStaleGeneratedFiles(@TempDir Path tempDir) throws IOException {
+        Options options = options();
+        Map<String, Object> full = selection("""
+                {"cache": "redis", "security": "sa-token", "persistence": "jpa",
+                 "foundation": ["env-config", "cors"]}
+                """);
+        Map<String, Object> minimal = selection("""
+                {"cache": "none", "security": "none", "persistence": "none", "foundation": []}
+                """);
+        Project project = GeneratorEngine.resolveProject(options, full, Map.of());
+        Map<String, Object> fullNormalized = GeneratorEngine.normalize(options, full);
+        Map<String, Object> minimalNormalized = GeneratorEngine.normalize(options, minimal);
+
+        Path out = tempDir.resolve("regen");
+        GenerateResult first = GeneratorEngine.generate(project, options, fullNormalized, out, false, false);
+        assertTrue(first.ok(), () -> "first generation failed: " + first.error());
+        Files.writeString(out.resolve("notes.txt"), "keep me");
+
+        GenerateResult second = GeneratorEngine.generate(project, options, minimalNormalized, out, true, false);
+        assertTrue(second.ok(), () -> "regeneration failed: " + second.error());
+        assertTrue(second.steps().stream().anyMatch(step -> step.contains("清理")), second.steps().toString());
+
+        assertFalse(Files.exists(out.resolve("integration/cache-redis")), "stale module dir removed");
+        assertFalse(Files.exists(out.resolve("integration/persistence-jpa")), "stale module dir removed");
+        assertFalse(Files.exists(out.resolve("platform/platform-auth")), "stale module dir removed");
+        assertFalse(Files.exists(out.resolve("application/admin-web/src/main/resources/application-dev.yml")));
+        assertFalse(Files.exists(out.resolve("application/admin-web/src/main/resources/application-prod.yml")));
+        assertTrue(Files.isRegularFile(out.resolve("notes.txt")), "unrelated file preserved");
+        assertTrue(Files.isRegularFile(out.resolve("pom.xml")));
+        assertFalse(read(out, "integration/pom.xml").contains("cache-redis"));
+
+        Map<?, ?> receipt = new tools.jackson.databind.json.JsonMapper()
+                .readValue(read(out, "generator.config.json"), Map.class);
+        assertTrue(receipt.get("files") instanceof List<?>, "receipt records generated files");
+        List<?> files = (List<?>) receipt.get("files");
+        assertFalse(files.contains("integration/cache-redis/pom.xml"));
+
+        // old receipts without a files list fall back to generator-owned roots
+        Path legacy = tempDir.resolve("legacy");
+        assertTrue(GeneratorEngine.generate(project, options, fullNormalized, legacy, false, false).ok());
+        tools.jackson.databind.json.JsonMapper mapper = new tools.jackson.databind.json.JsonMapper();
+        Map<String, Object> legacyReceipt = mapper.readValue(read(legacy, "generator.config.json"), Map.class);
+        legacyReceipt.remove("files");
+        Files.writeString(legacy.resolve("generator.config.json"), mapper.writeValueAsString(legacyReceipt));
+
+        GenerateResult legacyRegen = GeneratorEngine.generate(project, options, minimalNormalized, legacy, true, false);
+        assertTrue(legacyRegen.ok(), () -> "legacy regeneration failed: " + legacyRegen.error());
+        assertFalse(Files.exists(legacy.resolve("integration/cache-redis")));
+        assertFalse(Files.exists(legacy.resolve("application/admin-web/src/main/resources/application-dev.yml")));
+        assertTrue(Files.isRegularFile(legacy.resolve("pom.xml")));
+    }
+
+    @Test
     void cliSupportsListSelectionFileAndInteractiveInput(@TempDir Path tempDir) throws IOException {
         String list = captureRun(new String[] {"--list"}, "");
         assertTrue(list.contains("候选清单"));
@@ -347,6 +454,30 @@ class GeneratorEngineTest {
                 new PrintStream(badErr, true, StandardCharsets.UTF_8));
         assertEquals(1, badCode);
         assertTrue(badErr.toString(StandardCharsets.UTF_8).contains("非法"));
+
+        // mutually exclusive input modes are rejected instead of silently preferring one
+        ByteArrayOutputStream conflictErr = new ByteArrayOutputStream();
+        int conflictCode = GeneratorCli.run(
+                new String[] {"--selection", selectionFile.toString(), "--defaults",
+                        "--out", tempDir.resolve("conflict-out").toString()},
+                new BufferedReader(new StringReader("")),
+                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+                new PrintStream(conflictErr, true, StandardCharsets.UTF_8));
+        assertEquals(1, conflictCode);
+        assertTrue(conflictErr.toString(StandardCharsets.UTF_8).contains("不能同时使用"));
+        assertFalse(Files.exists(tempDir.resolve("conflict-out")));
+
+        // malformed structure in a selection file fails with a readable message
+        Path malformed = tempDir.resolve("malformed.json");
+        Files.writeString(malformed, "{\"environments\":{\"dev\":{\"ports\":{\"admin-web\":18000,\"mobile-api\":18000}}}}");
+        ByteArrayOutputStream malformedErr = new ByteArrayOutputStream();
+        int malformedCode = GeneratorCli.run(
+                new String[] {"--selection", malformed.toString(), "--out", tempDir.resolve("malformed-out").toString()},
+                new BufferedReader(new StringReader("")),
+                new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+                new PrintStream(malformedErr, true, StandardCharsets.UTF_8));
+        assertEquals(1, malformedCode);
+        assertTrue(malformedErr.toString(StandardCharsets.UTF_8).contains("端口冲突"));
     }
 
     private static String captureRun(String[] args, String input) throws IOException {

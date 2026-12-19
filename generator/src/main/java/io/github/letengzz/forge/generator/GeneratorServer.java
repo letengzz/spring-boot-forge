@@ -19,14 +19,19 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Lightweight embedded web UI for the generator, backed by the JDK HTTP server
- * so the shaded jar stays dependency-free. Binds to loopback only.
+ * so the shaded jar stays dependency-free. Binds to loopback only and rejects
+ * cross-site browser requests: the Host header must target the local server,
+ * a present Origin must be same-origin, and POST bodies must declare
+ * {@code application/json}.
  *
  * <p>The page is a static single-file app that talks to JSON endpoints:
  * {@code GET /api/options} (catalog), {@code POST /api/plan} (dry-run preview)
@@ -38,6 +43,7 @@ public final class GeneratorServer implements AutoCloseable {
     private static final String JSON = "application/json; charset=utf-8";
     private static final int MAX_BODY_BYTES = 1_000_000;
     private static final String PAGE_RESOURCE = "web/index.html";
+    private static final Set<String> LOOPBACK_HOSTS = Set.of("127.0.0.1", "localhost", "[::1]");
 
     private final HttpServer server;
     private final ExecutorService executor;
@@ -97,6 +103,9 @@ public final class GeneratorServer implements AutoCloseable {
     // ------------------------------------------------------------------
 
     private void handleIndex(HttpExchange exchange) throws IOException {
+        if (rejectUntrusted(exchange)) {
+            return;
+        }
         String path = exchange.getRequestURI().getPath();
         if (!"/".equals(path) && !"/index.html".equals(path)) {
             respondJson(exchange, 404, error("未找到资源：" + path));
@@ -111,6 +120,9 @@ public final class GeneratorServer implements AutoCloseable {
     }
 
     private void handleOptions(HttpExchange exchange) throws IOException {
+        if (rejectUntrusted(exchange)) {
+            return;
+        }
         if (!isPath(exchange, "/api/options")) {
             respondJson(exchange, 404, error("未找到资源：" + exchange.getRequestURI().getPath()));
             return;
@@ -123,12 +135,18 @@ public final class GeneratorServer implements AutoCloseable {
     }
 
     private void handlePlan(HttpExchange exchange) throws IOException {
+        if (rejectUntrusted(exchange)) {
+            return;
+        }
         if (!isPath(exchange, "/api/plan")) {
             respondJson(exchange, 404, error("未找到资源：" + exchange.getRequestURI().getPath()));
             return;
         }
         if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
             methodNotAllowed(exchange, "POST");
+            return;
+        }
+        if (rejectNonJson(exchange)) {
             return;
         }
         try {
@@ -146,12 +164,18 @@ public final class GeneratorServer implements AutoCloseable {
     }
 
     private void handleGenerate(HttpExchange exchange) throws IOException {
+        if (rejectUntrusted(exchange)) {
+            return;
+        }
         if (!isPath(exchange, "/api/generate")) {
             respondJson(exchange, 404, error("未找到资源：" + exchange.getRequestURI().getPath()));
             return;
         }
         if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
             methodNotAllowed(exchange, "POST");
+            return;
+        }
+        if (rejectNonJson(exchange)) {
             return;
         }
         try {
@@ -178,6 +202,90 @@ public final class GeneratorServer implements AutoCloseable {
     // ------------------------------------------------------------------
     // Request / response helpers
     // ------------------------------------------------------------------
+
+    /**
+     * Reject requests whose Host is not this local server or whose Origin (when
+     * sent by a browser) points somewhere else. This blocks cross-site pages
+     * from driving the local generator, including DNS-rebinding attempts.
+     */
+    private boolean rejectUntrusted(HttpExchange exchange) throws IOException {
+        if (!isAllowedAuthority(exchange.getRequestHeaders().getFirst("Host"), port())) {
+            respondJson(exchange, 403, error("拒绝访问：Host 不受信任"));
+            return true;
+        }
+        String origin = exchange.getRequestHeaders().getFirst("Origin");
+        if (origin != null && !isAllowedOrigin(origin, port())) {
+            respondJson(exchange, 403, error("拒绝访问：Origin 不受信任"));
+            return true;
+        }
+        return false;
+    }
+
+    /** POST bodies must be JSON so browsers cannot send them as a simple cross-site request. */
+    private boolean rejectNonJson(HttpExchange exchange) throws IOException {
+        String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
+        if (contentType == null
+                || !contentType.trim().toLowerCase(Locale.ROOT).startsWith("application/json")) {
+            respondJson(exchange, 415, error("Content-Type 必须是 application/json"));
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean isAllowedOrigin(String origin, int port) {
+        try {
+            URI uri = URI.create(origin.trim());
+            if (!"http".equalsIgnoreCase(uri.getScheme())) {
+                return false;
+            }
+            if (uri.getRawUserInfo() != null || (uri.getPath() != null && !uri.getPath().isEmpty())) {
+                return false;
+            }
+            return isAllowedAuthority(uri.getRawAuthority(), port);
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+    }
+
+    private static boolean isAllowedAuthority(String authority, int port) {
+        if (authority == null || authority.isBlank()) {
+            return false;
+        }
+        String value = authority.trim().toLowerCase(Locale.ROOT);
+        String host;
+        int headerPort = 80;
+        if (value.startsWith("[")) {
+            int end = value.indexOf(']');
+            if (end < 0) {
+                return false;
+            }
+            host = value.substring(0, end + 1);
+            String rest = value.substring(end + 1);
+            if (!rest.isEmpty()) {
+                if (!rest.startsWith(":")) {
+                    return false;
+                }
+                headerPort = parsePort(rest.substring(1));
+            }
+        } else {
+            int colon = value.lastIndexOf(':');
+            if (colon >= 0) {
+                host = value.substring(0, colon);
+                headerPort = parsePort(value.substring(colon + 1));
+            } else {
+                host = value;
+            }
+        }
+        return headerPort == port && LOOPBACK_HOSTS.contains(host);
+    }
+
+    private static int parsePort(String raw) {
+        try {
+            return Integer.parseInt(raw);
+        } catch (NumberFormatException exception) {
+            return -1;
+        }
+    }
 
     private static boolean isPath(HttpExchange exchange, String expected) {
         String path = exchange.getRequestURI().getPath();
@@ -280,6 +388,7 @@ public final class GeneratorServer implements AutoCloseable {
     private static void respond(HttpExchange exchange, int status, String contentType, byte[] body)
             throws IOException {
         exchange.getResponseHeaders().set("Content-Type", contentType);
+        exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
         exchange.sendResponseHeaders(status, body.length);
         try (OutputStream out = exchange.getResponseBody()) {
             out.write(body);

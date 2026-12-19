@@ -113,11 +113,15 @@ public final class GeneratorCli {
         boolean dryRun = false;
         boolean web = args.length == 0;
         boolean noOpen = false;
+        boolean interactiveFlag = false;
         Integer port = null;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--web", "--serve" -> web = true;
-                case "--interactive" -> web = false;
+                case "--interactive" -> {
+                    interactiveFlag = true;
+                    web = false;
+                }
                 case "--no-open" -> noOpen = true;
                 case "--port" -> port = parsePort(value(args, ++i, "--port"));
                 case "--list" -> list = true;
@@ -144,9 +148,13 @@ public final class GeneratorCli {
         }
         if (web && args.length > 0
                 && (selectionFile != null || defaults || outDir != null || force || dryRun || list
-                        || !overrides.isEmpty())) {
+                        || !overrides.isEmpty() || interactiveFlag)) {
             throw new IllegalArgumentException(
                     "Web 模式不能与 --selection / --defaults / --out 等命令行生成参数同时使用");
+        }
+        int inputModes = (selectionFile != null ? 1 : 0) + (defaults ? 1 : 0) + (interactiveFlag ? 1 : 0);
+        if (inputModes > 1) {
+            throw new IllegalArgumentException("--selection、--defaults、--interactive 不能同时使用");
         }
 
         Options options = GeneratorEngine.loadOptions();

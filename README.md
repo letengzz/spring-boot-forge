@@ -89,6 +89,7 @@ cd ../my-app
 - **预览计划**：调用 `POST /api/plan`，只做校验与试运行，返回模块、基础配置、规则提示与文件清单，不写磁盘
 - **生成项目**：调用 `POST /api/generate`，用同一套 FreeMarker 引擎渲染并校验产物，展示输出目录与下一步命令
 - 页面与 CLI 共用 `options.json`、校验逻辑和生成引擎；服务仅监听本机回环地址，页面为单文件静态资源，无外部依赖
+- 请求校验：`Host` 必须指向本机、`Origin`（若存在）必须同源、POST 必须为 `application/json`，跨站或不符请求返回 403 / 415，避免浏览器里的其他页面驱动本机生成器写文件
 
 页面使用的 JSON 接口：`GET /api/options`（候选清单与默认值）、`POST /api/plan`（选择对象，预演）、`POST /api/generate`（`{selection, out, force}`）。
 
@@ -108,11 +109,13 @@ cd ../my-app
 | `--package <pkg>` | 基础包名，默认 `<groupId>.<项目名规范化>`（如 `io.github.letengzz.forge`） |
 | `--version <ver>` | 项目版本，默认 `0.0.1-SNAPSHOT` |
 | `--java <ver>` / `--boot <ver>` | Java 版本（25）/ Spring Boot 版本（4.2.0） |
-| `--force` | 输出目录非空时覆盖同名文件 |
+| `--force` | 输出目录非空时重新生成：覆盖同名文件，并按上次回执清理本次不再需要的旧文件（取消的模块目录、profile 配置等） |
 | `--dry-run` | 只打印计划与待生成文件，不写磁盘 |
 | `--list` / `--help` | 候选清单 / 帮助 |
 
-默认行为：不带参数或 `--web` 启动页面；带 `--selection` / `--defaults` 等生成参数时走命令行；只带 `--out` 等参数而未给选择时进入交互问答。Web 模式不能与命令行生成参数混用。
+默认行为：不带参数或 `--web` 启动页面；带 `--selection` / `--defaults` 等生成参数时走命令行；只带 `--out` 等参数而未给选择时进入交互问答。Web 模式不能与命令行生成参数混用，`--selection`、`--defaults`、`--interactive` 三种输入方式互斥。
+
+`--force` 只在输出目录带有 `generator.config.json` 时清理旧生成文件：回执里的 `files` 记录上次输出清单，旧版回执没有该字段时按生成器自有目录（`platform/`、`business/`、`integration/`、`application/`、`.mvn/`）和根文件兜底；目录里的其他文件不会删除。
 
 优先级：命令行参数 > `selection.json` 的 `project` 段 > `options.json` 默认值。
 
@@ -142,7 +145,7 @@ cd ../my-app
 }
 ```
 
-旧选择文件里的 `auth` 字段仍可导入，会映射到 `security`。非法选项、未知分组、越界端口会在生成前被拒绝。
+旧选择文件里的 `auth` 字段仍可导入，会映射到 `security`。生成前会拒绝非法选项、未知分组、非对象结构、未知字段、越界端口、同一环境内 `admin-web` 与 `mobile-api` 端口冲突，以及未选持久化却填写数据源的选择；dev 与 prod 使用相同端口是允许的（profile 互斥）。
 
 ## 可选模块
 
@@ -179,7 +182,7 @@ templates/
 - 路径中的 `__PKG__` 会替换为基础包名对应的目录（如 `com/example/demoapp`）
 - 模板指令采用**方括号语法**：插值 `[=expr]`、条件 `[#if ...]`、循环 `[#list ... as item]`
   - 这样 Spring 占位符 `${REDIS_HOST:localhost}`、`${forge.cors.allowed-origins:...}` 与 Maven 属性 `${project.groupId}`、`${project.version}` 都能原样保留，无需转义
-- 引擎渲染完成后自动校验：根 POM 的层模块、分组 POM 的子模块声明、`application/pom.xml` 的模块与外部依赖、模块目录与 POM 坐标、基础配置文件、生成回执 `generator.config.json`
+- 引擎渲染完成后自动校验：根 POM 的层模块、分组 POM 的子模块声明、`application/pom.xml` 的模块与外部依赖、模块目录与 POM 坐标、基础配置文件、生成回执 `generator.config.json`（含生成文件清单 `files`），以及渲染产物中不残留 `[=` / `[#` 模板标记
 - 预设有 `projectDefaults`（名称、groupId、版本、Java / Boot 版本）、`environmentDefaults`（端口）、`databaseDefaults`（H2）与冲突提示规则
 
 ## 骨架自带约定

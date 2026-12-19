@@ -58,8 +58,18 @@ public final class GeneratorEngine {
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
     private static final String TEMPLATE_ROOT = "templates/";
     private static final String PACKAGE_PLACEHOLDER = "__PKG__";
+    private static final String RECEIPT_FILE = "generator.config.json";
     private static final List<String> APP_NAMES = List.of("admin-web", "mobile-api");
     private static final List<String> LAYERS = List.of("platform", "business", "integration", "application");
+    private static final Set<String> PROJECT_FIELDS = Set.of(
+            "name", "groupId", "package", "version", "javaVersion", "springBootVersion");
+    private static final Set<String> ENV_FIELDS = Set.of("ports", "datasource");
+    private static final Set<String> PORT_FIELDS = Set.of("admin-web", "mobile-api");
+    private static final Set<String> DATASOURCE_FIELDS = Set.of("url", "username", "password", "driver");
+    private static final Set<String> OWNED_ROOTS =
+            Set.of("platform", "business", "integration", "application", ".mvn");
+    private static final Set<String> OWNED_ROOT_FILES =
+            Set.of("pom.xml", "mvnw", "mvnw.cmd", "README.md", ".gitignore", RECEIPT_FILE);
 
     private static final Pattern PROJECT_NAME = Pattern.compile("^[A-Za-z][A-Za-z0-9._-]*$");
     private static final Pattern GROUP_ID = Pattern.compile("^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)*$");
@@ -95,12 +105,13 @@ public final class GeneratorEngine {
             index.put(group.key(), group);
         }
         if (raw != null) {
-            for (String key : raw.keySet()) {
-                if (!index.containsKey(key) && !"auth".equals(key)
-                        && !"environments".equals(key) && !"project".equals(key)) {
+            for (Object key : raw.keySet()) {
+                if (!(key instanceof String name) || !(index.containsKey(name) || "auth".equals(name)
+                        || "environments".equals(name) || "project".equals(name))) {
                     throw new IllegalArgumentException("未知分组：" + key);
                 }
             }
+            projectSection(raw);
         }
 
         Object security = raw == null ? null : raw.get("security");
@@ -154,21 +165,43 @@ public final class GeneratorEngine {
 
     private static Map<String, Object> normalizeEnvironments(
             Options options, Map<String, Object> selection, Object raw) {
-        Map<?, ?> envs = raw instanceof Map<?, ?> map ? map : Map.of();
-        for (Object key : envs.keySet()) {
-            if (!(key instanceof String name) || !(name.equals("dev") || name.equals("prod"))) {
-                throw new IllegalArgumentException("未知环境：" + key);
+        Map<?, ?> envs = Map.of();
+        if (raw != null) {
+            if (!(raw instanceof Map<?, ?> map)) {
+                throw new IllegalArgumentException("environments 必须是对象");
+            }
+            envs = map;
+            for (Object key : envs.keySet()) {
+                if (!(key instanceof String name) || !(name.equals("dev") || name.equals("prod"))) {
+                    throw new IllegalArgumentException("未知环境：" + key);
+                }
             }
         }
         DataSource defaults = options.databaseDefaults() == null
-                ? new DataSource("jdbc:h2:mem:forge;DB_CLOSE_DELAY=-1", "sa", "", "org.h2.Driver")
+                ? defaultDataSource()
                 : options.databaseDefaults();
         boolean hasDatabase = !"none".equals(selection.get("persistence"));
 
         Map<String, Object> result = new LinkedHashMap<>();
         for (String env : List.of("dev", "prod")) {
-            Map<?, ?> envMap = envs.get(env) instanceof Map<?, ?> map ? map : Map.of();
-            Map<?, ?> portsRaw = envMap.get("ports") instanceof Map<?, ?> map ? map : Map.of();
+            Map<?, ?> envMap = Map.of();
+            Object envValue = envs.get(env);
+            if (envValue != null) {
+                if (!(envValue instanceof Map<?, ?> map)) {
+                    throw new IllegalArgumentException("environments." + env + " 必须是对象");
+                }
+                rejectUnknownFields(map, ENV_FIELDS, "environments." + env);
+                envMap = map;
+            }
+            Map<?, ?> portsRaw = Map.of();
+            Object portsValue = envMap.get("ports");
+            if (portsValue != null) {
+                if (!(portsValue instanceof Map<?, ?> map)) {
+                    throw new IllegalArgumentException("environments." + env + ".ports 必须是对象");
+                }
+                rejectUnknownFields(map, PORT_FIELDS, "environments." + env + ".ports");
+                portsRaw = map;
+            }
             Map<String, Integer> fallbackPorts = options.environmentDefaults() == null
                     ? Map.of() : options.environmentDefaults().getOrDefault(env, Map.of());
 
@@ -184,16 +217,33 @@ public final class GeneratorEngine {
                     ports.put(app, port);
                 }
             }
+            if (ports.get("admin-web").equals(ports.get("mobile-api"))) {
+                throw new IllegalArgumentException(env + " 环境端口冲突：admin-web 与 mobile-api 不能使用同一端口 "
+                        + ports.get("admin-web"));
+            }
 
             Map<String, Object> envOut = new LinkedHashMap<>();
             envOut.put("ports", ports);
+            Object datasourceValue = envMap.get("datasource");
+            Map<?, ?> dbRaw = Map.of();
+            if (datasourceValue != null) {
+                if (!(datasourceValue instanceof Map<?, ?> map)) {
+                    throw new IllegalArgumentException("environments." + env + ".datasource 必须是对象");
+                }
+                rejectUnknownFields(map, DATASOURCE_FIELDS, "environments." + env + ".datasource");
+                dbRaw = map;
+                if (!hasDatabase && !dbRaw.isEmpty()) {
+                    throw new IllegalArgumentException(
+                            "environments." + env + ".datasource：未选择持久化时不能填写数据源");
+                }
+            }
             if (hasDatabase) {
-                Map<?, ?> dbRaw = envMap.get("datasource") instanceof Map<?, ?> map ? map : Map.of();
+                String label = "environments." + env + ".datasource.";
                 Map<String, String> database = new LinkedHashMap<>();
-                database.put("url", stringValue(dbRaw.get("url"), defaults.url()));
-                database.put("username", stringValue(dbRaw.get("username"), defaults.username()));
-                database.put("password", stringValue(dbRaw.get("password"), defaults.password()));
-                database.put("driver", stringValue(dbRaw.get("driver"), defaults.driver()));
+                database.put("url", stringValue(dbRaw.get("url"), defaults.url(), label + "url"));
+                database.put("username", stringValue(dbRaw.get("username"), defaults.username(), label + "username"));
+                database.put("password", stringValue(dbRaw.get("password"), defaults.password(), label + "password"));
+                database.put("driver", stringValue(dbRaw.get("driver"), defaults.driver(), label + "driver"));
                 envOut.put("datasource", database);
             }
             result.put(env, envOut);
@@ -201,14 +251,43 @@ public final class GeneratorEngine {
         return result;
     }
 
+    private static DataSource defaultDataSource() {
+        return new DataSource("jdbc:h2:mem:forge;DB_CLOSE_DELAY=-1", "sa", "", "org.h2.Driver");
+    }
+
     private static String stringValue(Object value, String fallback) {
+        return stringValue(value, fallback, "配置值");
+    }
+
+    private static String stringValue(Object value, String fallback, String field) {
         if (value == null) {
             return fallback;
         }
         if (!(value instanceof String str)) {
-            throw new IllegalArgumentException("配置值必须是字符串：" + value);
+            throw new IllegalArgumentException(field + " 必须是字符串：" + value);
         }
         return str;
+    }
+
+    /** Validates the optional {@code project} object: an object containing known fields only. */
+    private static Map<?, ?> projectSection(Map<String, Object> rawSelection) {
+        if (rawSelection == null || rawSelection.get("project") == null) {
+            return Map.of();
+        }
+        Object value = rawSelection.get("project");
+        if (!(value instanceof Map<?, ?> project)) {
+            throw new IllegalArgumentException("project 必须是对象");
+        }
+        rejectUnknownFields(project, PROJECT_FIELDS, "project");
+        return project;
+    }
+
+    private static void rejectUnknownFields(Map<?, ?> map, Set<String> allowed, String label) {
+        for (Object key : map.keySet()) {
+            if (!(key instanceof String name) || !allowed.contains(name)) {
+                throw new IllegalArgumentException(label + " 存在未知字段：" + key);
+            }
+        }
     }
 
     /**
@@ -228,15 +307,14 @@ public final class GeneratorEngine {
         String bootVersion = defaults.springBootVersion();
         String basePackage = null;
 
-        if (rawSelection != null && rawSelection.get("project") instanceof Map<?, ?> project) {
-            name = stringValue(project.get("name"), name);
-            groupId = stringValue(project.get("groupId"), groupId);
-            version = stringValue(project.get("version"), version);
-            javaVersion = stringValue(project.get("javaVersion"), javaVersion);
-            bootVersion = stringValue(project.get("springBootVersion"), bootVersion);
-            if (project.get("package") != null) {
-                basePackage = stringValue(project.get("package"), "");
-            }
+        Map<?, ?> project = projectSection(rawSelection);
+        name = stringValue(project.get("name"), name, "project.name");
+        groupId = stringValue(project.get("groupId"), groupId, "project.groupId");
+        version = stringValue(project.get("version"), version, "project.version");
+        javaVersion = stringValue(project.get("javaVersion"), javaVersion, "project.javaVersion");
+        bootVersion = stringValue(project.get("springBootVersion"), bootVersion, "project.springBootVersion");
+        if (project.get("package") != null) {
+            basePackage = stringValue(project.get("package"), "", "project.package");
         }
         if (overrides != null) {
             name = overrides.getOrDefault("name", name);
@@ -461,7 +539,7 @@ public final class GeneratorEngine {
             return map;
         }
         DataSource ds = options.databaseDefaults() == null
-                ? new DataSource("jdbc:h2:mem:forge;DB_CLOSE_DELAY=-1", "sa", "", "org.h2.Driver")
+                ? defaultDataSource()
                 : options.databaseDefaults();
         map.put("url", ds.url());
         map.put("username", ds.username());
@@ -706,6 +784,12 @@ public final class GeneratorEngine {
                 }
             }
             Files.createDirectories(out);
+            Set<String> keep = new LinkedHashSet<>(seen);
+            keep.add(RECEIPT_FILE);
+            int removed = cleanupStale(out, keep);
+            if (removed > 0) {
+                steps.add("清理上次生成、本次不再需要的文件：" + removed + " 个");
+            }
 
             Map<String, Object> context = context(project, options, plan);
             Configuration configuration = freeMarker();
@@ -736,10 +820,11 @@ public final class GeneratorEngine {
             steps.add("输出目录：" + out.toAbsolutePath().normalize());
             steps.add("渲染模板：" + rendered + " 个，静态复制：" + copied + " 个");
 
-            Files.writeString(out.resolve("generator.config.json"),
-                    MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(receipt(project, options, plan)),
+            Files.writeString(out.resolve(RECEIPT_FILE),
+                    MAPPER.writerWithDefaultPrettyPrinter()
+                            .writeValueAsString(receipt(project, options, plan, files)),
                     StandardCharsets.UTF_8);
-            steps.add("写入生成回执：generator.config.json");
+            steps.add("写入生成回执：" + RECEIPT_FILE);
 
             List<String> problems = verify(out, project, plan);
             if (!problems.isEmpty()) {
@@ -753,7 +838,78 @@ public final class GeneratorEngine {
         }
     }
 
-    private static Map<String, Object> receipt(Project project, Options options, Plan plan) {
+    /**
+     * Remove files written by a previous generation that are not part of the
+     * current output. Only runs when the output directory carries a generator
+     * receipt, so an unknown pre-existing directory is never touched. Older
+     * receipts without a {@code files} list fall back to the generator-owned
+     * roots and root files.
+     */
+    private static int cleanupStale(Path out, Set<String> currentFiles) throws IOException {
+        Path receiptPath = out.resolve(RECEIPT_FILE);
+        if (!Files.isRegularFile(receiptPath)) {
+            return 0;
+        }
+        Path root = out.toAbsolutePath().normalize();
+        int removed = 0;
+        for (String relative : previousFiles(out, receiptPath)) {
+            if (currentFiles.contains(relative)) {
+                continue;
+            }
+            Path target = root.resolve(relative).normalize();
+            if (!target.startsWith(root) || target.equals(root)) {
+                continue;
+            }
+            if (Files.deleteIfExists(target)) {
+                removed++;
+                pruneEmptyParents(target.getParent(), root);
+            }
+        }
+        return removed;
+    }
+
+    private static Set<String> previousFiles(Path out, Path receiptPath) throws IOException {
+        Set<String> previous = new LinkedHashSet<>();
+        Map<?, ?> receipt = MAPPER.readValue(
+                Files.readString(receiptPath, StandardCharsets.UTF_8), Map.class);
+        Object listed = receipt.get("files");
+        if (listed instanceof List<?> list) {
+            for (Object item : list) {
+                if (item instanceof String path) {
+                    previous.add(path);
+                }
+            }
+        } else {
+            try (Stream<Path> stream = Files.walk(out)) {
+                stream.filter(Files::isRegularFile).forEach(path -> {
+                    String relative = out.relativize(path).toString().replace('\\', '/');
+                    int slash = relative.indexOf('/');
+                    String head = slash < 0 ? relative : relative.substring(0, slash);
+                    if (OWNED_ROOTS.contains(head)
+                            || (slash < 0 && OWNED_ROOT_FILES.contains(head))) {
+                        previous.add(relative);
+                    }
+                });
+            }
+        }
+        return previous;
+    }
+
+    private static void pruneEmptyParents(Path dir, Path root) throws IOException {
+        Path current = dir;
+        while (current != null && !current.equals(root) && current.startsWith(root)) {
+            try (Stream<Path> entries = Files.list(current)) {
+                if (entries.findAny().isPresent()) {
+                    return;
+                }
+            }
+            Files.deleteIfExists(current);
+            current = current.getParent();
+        }
+    }
+
+    private static Map<String, Object> receipt(
+            Project project, Options options, Plan plan, List<String> files) {
         Map<String, Object> receipt = new LinkedHashMap<>();
         receipt.put("generator", "forge-generator");
         receipt.put("optionsVersion", options.version());
@@ -770,6 +926,7 @@ public final class GeneratorEngine {
         receipt.put("modules", plan.modules());
         receipt.put("foundation", plan.foundationOptions());
         receipt.put("ruleHits", ruleHits(plan.ruleHits()));
+        receipt.put("files", files);
         return receipt;
     }
 
@@ -853,8 +1010,22 @@ public final class GeneratorEngine {
                 problems.add("OpenAPI 配置缺失");
             }
         }
-        if (!Files.isRegularFile(out.resolve("generator.config.json"))) {
-            problems.add("生成回执缺失：generator.config.json");
+        if (!Files.isRegularFile(out.resolve(RECEIPT_FILE))) {
+            problems.add("生成回执缺失：" + RECEIPT_FILE);
+        }
+        for (Entry entry : collectEntries(project, plan)) {
+            if (!entry.rendered()) {
+                continue;
+            }
+            Path rendered = out.resolve(entry.output());
+            if (!Files.isRegularFile(rendered)) {
+                problems.add("生成文件缺失：" + entry.output());
+                continue;
+            }
+            String text = Files.readString(rendered, StandardCharsets.UTF_8);
+            if (text.contains("[=") || text.contains("[#") || text.contains("[/#")) {
+                problems.add("模板标记未渲染：" + entry.output());
+            }
         }
         return problems;
     }
