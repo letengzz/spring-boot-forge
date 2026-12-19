@@ -1,12 +1,15 @@
 package io.github.letengzz.forge.integration.mq;
 
+import io.github.letengzz.forge.platform.api.DomainEvent;
+import io.github.letengzz.forge.platform.api.EventPublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * Default in-process publisher so the skeleton stays runnable with zero
- * infrastructure. Replace with a broker adapter by defining another bean.
+ * Default in-process adapter for the platform {@link EventPublisher} port so
+ * the skeleton stays runnable with zero infrastructure. Replace with a broker
+ * adapter by defining another bean.
  */
 @Component
 public class LoggingEventPublisher implements EventPublisher {

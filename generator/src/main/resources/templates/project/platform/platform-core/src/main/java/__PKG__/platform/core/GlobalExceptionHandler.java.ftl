@@ -3,6 +3,7 @@ package [=basePackage].platform.core;
 import [=basePackage].platform.api.ApiException;
 import [=basePackage].platform.api.ApiResponse;
 import [=basePackage].platform.api.ErrorCode;
+import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -62,6 +63,15 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HandlerMethodValidationException.class)
     public ResponseEntity<ApiResponse<Void>> handleMethodValidation(HandlerMethodValidationException exception) {
         return failure(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_ARGUMENT, "Invalid request");
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ApiResponse<Void>> handleConstraintViolation(ConstraintViolationException exception) {
+        String message = exception.getConstraintViolations().stream()
+                .findFirst()
+                .map(violation -> violation.getMessage())
+                .orElse("Invalid request");
+        return failure(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_ARGUMENT, message);
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
