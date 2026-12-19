@@ -8,10 +8,12 @@ import io.github.letengzz.forge.generator.GeneratorModel.Options;
 import io.github.letengzz.forge.generator.GeneratorModel.Project;
 import io.github.letengzz.forge.generator.GeneratorModel.ProjectDefaults;
 import io.github.letengzz.forge.generator.GeneratorModel.RuleHit;
+import java.awt.Desktop;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,16 +21,19 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.stream.Collectors;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Command-line entry point for the FreeMarker generator. Supports a JSON
- * selection file, a fully default run and an interactive question flow.
+ * Entry point for the FreeMarker generator. Without arguments (or with
+ * {@code --web}) it starts the local browser UI; otherwise it runs as a CLI
+ * supporting a JSON selection file, defaults, or interactive questions.
  */
 public final class GeneratorCli {
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
+    private static final int DEFAULT_WEB_PORT = 8090;
 
     private static final String USAGE = """
             forge-generator — FreeMarker 项目生成器（Spring Boot 4 四层骨架）
@@ -36,9 +41,18 @@ public final class GeneratorCli {
             用法：
               java -jar forge-generator.jar [选项]
 
+            默认行为：
+              不带参数或指定 --web 时启动浏览器页面（仅监听 127.0.0.1）
+              指定 --selection / --defaults 或其它生成参数时走命令行
+              只指定 --out 等生成参数但未给选择时进入交互问答
+
             选项：
-              --selection <file>    选择文件（JSON）；缺省进入交互问答
-              --defaults            无选择文件时使用全部默认值，不进入交互
+              --web, --serve        启动 Web 页面（默认端口 8090）
+              --port <n>            Web 页面端口，默认 8090（需与 --web 同用）
+              --no-open             启动 Web 页面时不自动打开浏览器
+              --interactive         强制使用命令行交互问答
+              --selection <file>    选择文件（JSON）
+              --defaults            使用全部默认值，不进入交互
               --out <dir>           输出目录（默认 ./<项目名>）
               --project <name>      项目名，默认 forge（根 artifactId 为 <name>-parent）
               --group <groupId>     groupId，默认 io.github.letengzz
@@ -97,8 +111,15 @@ public final class GeneratorCli {
         boolean defaults = false;
         boolean force = false;
         boolean dryRun = false;
+        boolean web = args.length == 0;
+        boolean noOpen = false;
+        Integer port = null;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
+                case "--web", "--serve" -> web = true;
+                case "--interactive" -> web = false;
+                case "--no-open" -> noOpen = true;
+                case "--port" -> port = parsePort(value(args, ++i, "--port"));
                 case "--list" -> list = true;
                 case "--defaults" -> defaults = true;
                 case "--force" -> force = true;
@@ -118,11 +139,23 @@ public final class GeneratorCli {
                 default -> throw new IllegalArgumentException("未知参数：" + args[i] + "（--help 查看用法）");
             }
         }
+        if (port != null && !web) {
+            throw new IllegalArgumentException("--port 只能与 --web / --serve 一起使用");
+        }
+        if (web && args.length > 0
+                && (selectionFile != null || defaults || outDir != null || force || dryRun || list
+                        || !overrides.isEmpty())) {
+            throw new IllegalArgumentException(
+                    "Web 模式不能与 --selection / --defaults / --out 等命令行生成参数同时使用");
+        }
 
         Options options = GeneratorEngine.loadOptions();
         if (list) {
             printCatalog(options, out);
             return 0;
+        }
+        if (web) {
+            return runWeb(options, port == null ? DEFAULT_WEB_PORT : port, noOpen, out);
         }
 
         Map<String, Object> raw;
@@ -168,6 +201,49 @@ public final class GeneratorCli {
             out.println("  ./mvnw -pl application/admin-web spring-boot:run");
         }
         return 0;
+    }
+
+    private static int runWeb(Options options, int port, boolean noOpen, PrintStream out) throws IOException {
+        GeneratorServer server = GeneratorServer.start(options, port);
+        String url = server.baseUri().toString();
+        Runtime.getRuntime().addShutdownHook(new Thread(server::close, "forge-generator-shutdown"));
+        out.println("forge-generator 页面已启动：" + url);
+        out.println("按 Ctrl+C 停止服务。");
+        out.flush();
+        if (!noOpen) {
+            openBrowser(url);
+        }
+        try {
+            new CountDownLatch(1).await();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+        } finally {
+            server.close();
+        }
+        return 0;
+    }
+
+    private static void openBrowser(String url) {
+        try {
+            if (Desktop.isDesktopSupported()
+                    && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                Desktop.getDesktop().browse(URI.create(url));
+            }
+        } catch (Exception ignored) {
+            // 无图形环境或浏览器不可用：URL 已打印在控制台。
+        }
+    }
+
+    private static int parsePort(String raw) {
+        try {
+            int parsed = Integer.parseInt(raw.trim());
+            if (parsed < 1 || parsed > 65535) {
+                throw new IllegalArgumentException("端口需在 1-65535 之间：" + raw);
+            }
+            return parsed;
+        } catch (NumberFormatException exception) {
+            throw new IllegalArgumentException("端口非法：" + raw);
+        }
     }
 
     private static String value(String[] args, int index, String flag) {

@@ -305,6 +305,10 @@ class GeneratorEngineTest {
         String list = captureRun(new String[] {"--list"}, "");
         assertTrue(list.contains("候选清单"));
 
+        String help = captureRun(new String[] {"--help"}, "");
+        assertTrue(help.contains("--web"));
+        assertTrue(help.contains("--port"));
+
         Path selectionFile = tempDir.resolve("sel.json");
         Files.writeString(selectionFile, "{\"cache\":\"redis\",\"foundation\":[\"cors\"]}");
         Path out = tempDir.resolve("cli-out");

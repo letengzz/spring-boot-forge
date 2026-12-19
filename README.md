@@ -3,10 +3,10 @@
 Spring Boot 4 分层模块化骨架 + 基于 **FreeMarker** 的独立项目生成器。
 
 仓库本身是一个可构建的四层骨架示例（`platform / business / integration / application`），
-`generator/` 模块读取候选清单与选择文件，用 FreeMarker 模板渲染出一份完整、干净、可独立构建的新工程。
+`generator/` 模块读取候选清单与选择，用 FreeMarker 模板渲染出一份完整、干净、可独立构建的新工程。
 
 ```
-克隆 → 构建 generator → 选择模块（CLI / selection.json / 交互问答）→ FreeMarker 渲染 → 得到自己的分层工程
+克隆 → 构建 generator → 选择模块（浏览器页面 / CLI / selection.json / 交互问答）→ FreeMarker 渲染 → 得到自己的分层工程
 ```
 
 ## 技术栈
@@ -21,7 +21,7 @@ Spring Boot 4 分层模块化骨架 + 基于 **FreeMarker** 的独立项目生�
 | 空安全 | JSpecify `@NullMarked` / `@Nullable` |
 | 测试 | JUnit 6、MockMvcTester、RestTestClient、`@MockitoBean` |
 | 可观测性 | Actuator + OpenTelemetry |
-| 生成器 | FreeMarker 2.3.35（模板引擎）+ Jackson 3 + Maven Shade（可执行 jar） |
+| 生成器 | FreeMarker 2.3.35（模板引擎）+ Jackson 3 + 内置 Web 页面（JDK HttpServer）+ Maven Shade（可执行 jar） |
 
 ## 目录结构
 
@@ -44,11 +44,13 @@ spring-boot-forge/
 ├── generator/                    # 独立生成器模块（不继承骨架父 POM）
 │   ├── pom.xml
 │   ├── src/main/java/io/github/letengzz/forge/generator/
-│   │   ├── GeneratorCli.java     # 命令行入口：--selection / --defaults / 交互问答 / --list
+│   │   ├── GeneratorCli.java     # 入口：默认启动页面；也支持 --selection / --defaults / 交互问答 / --list
+│   │   ├── GeneratorServer.java  # 内置 Web 服务（JDK HttpServer，仅监听 127.0.0.1）：页面 + JSON API
 │   │   ├── GeneratorEngine.java  # 选择归一化、坐标解析、模板收集、FreeMarker 渲染、产物校验
 │   │   └── GeneratorModel.java   # record 数据契约
 │   └── src/main/resources/
 │       ├── options.json          # 候选清单、默认坐标、默认端口与数据源、规则
+│       ├── web/index.html        # 生成器页面（单文件，无外部依赖）
 │       └── templates/            # FreeMarker 模板树（见下文）
 └── README.md
 ```
@@ -61,12 +63,16 @@ spring-boot-forge/
 # 1) 构建生成器（根目录构建会一并编译四层骨架与 generator 测试）
 ./mvnw -pl generator clean package
 
-# 2) 生成项目：默认配置 / 选择文件 / 交互问答 三选一
+# 2) 浏览器页面（默认行为）：启动后自动打开 http://127.0.0.1:8090/
+java -jar generator/target/forge-generator.jar
+java -jar generator/target/forge-generator.jar --web --port 8091 --no-open
+
+# 3) 命令行生成：默认配置 / 选择文件 / 交互问答 三选一
 java -jar generator/target/forge-generator.jar --defaults --out ../my-app
 java -jar generator/target/forge-generator.jar --selection sel.json --out ../my-app
 java -jar generator/target/forge-generator.jar --out ../my-app
 
-# 3) 构建生成的工程
+# 4) 构建生成的工程
 cd ../my-app
 ./mvnw clean verify
 ./mvnw -pl application/admin-web spring-boot:run
@@ -75,12 +81,27 @@ cd ../my-app
 
 生成器 `--help` 列出全部参数；`--list` 打印候选清单。
 
+### 浏览器页面
+
+不带参数（或 `--web` / `--serve`）启动时，生成器会在 `127.0.0.1:8090` 起一个本地页面（可用 `--port` 改端口，`--no-open` 不自动打开浏览器）：
+
+- 填写项目坐标、选择缓存 / 安全认证 / 持久化 / 基础配置，按 dev / prod 调整两个应用的端口与数据源
+- **预览计划**：调用 `POST /api/plan`，只做校验与试运行，返回模块、基础配置、规则提示与文件清单，不写磁盘
+- **生成项目**：调用 `POST /api/generate`，用同一套 FreeMarker 引擎渲染并校验产物，展示输出目录与下一步命令
+- 页面与 CLI 共用 `options.json`、校验逻辑和生成引擎；服务仅监听本机回环地址，页面为单文件静态资源，无外部依赖
+
+页面使用的 JSON 接口：`GET /api/options`（候选清单与默认值）、`POST /api/plan`（选择对象，预演）、`POST /api/generate`（`{selection, out, force}`）。
+
 ### 命令行参数
 
 | 参数 | 说明 |
 | --- | --- |
-| `--selection <file>` | 选择文件（JSON）；缺省进入交互问答 |
-| `--defaults` | 无选择文件时使用全部默认值，不进入交互 |
+| `--web` / `--serve` | 启动浏览器页面（默认端口 8090） |
+| `--port <n>` | Web 页面端口，需与 `--web` 同用 |
+| `--no-open` | 启动页面时不自动打开浏览器 |
+| `--interactive` | 强制使用命令行交互问答 |
+| `--selection <file>` | 选择文件（JSON） |
+| `--defaults` | 使用全部默认值，不进入交互 |
 | `--out <dir>` | 输出目录（默认 `./<项目名>`）；非空目录需 `--force` |
 | `--project <name>` | 项目名，默认 `forge`（根 artifactId 为 `<name>-parent`） |
 | `--group <groupId>` | groupId，默认 `io.github.letengzz` |
@@ -90,6 +111,8 @@ cd ../my-app
 | `--force` | 输出目录非空时覆盖同名文件 |
 | `--dry-run` | 只打印计划与待生成文件，不写磁盘 |
 | `--list` / `--help` | 候选清单 / 帮助 |
+
+默认行为：不带参数或 `--web` 启动页面；带 `--selection` / `--defaults` 等生成参数时走命令行；只带 `--out` 等参数而未给选择时进入交互问答。Web 模式不能与命令行生成参数混用。
 
 优先级：命令行参数 > `selection.json` 的 `project` 段 > `options.json` 默认值。
 

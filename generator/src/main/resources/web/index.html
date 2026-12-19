@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>forge-generator · Spring Boot 4 项目生成器</title>
+<style>
+  :root {
+    --bg: #f4f6fb;
+    --panel: #ffffff;
+    --ink: #1b2334;
+    --muted: #66718a;
+    --line: #e2e7f0;
+    --accent: #2563eb;
+    --accent-dark: #1d4ed8;
+    --accent-soft: #eef3ff;
+    --ok: #0f7b4f;
+    --ok-soft: #e9f7f0;
+    --err: #b42318;
+    --err-soft: #fdeeec;
+    --warn: #b54708;
+    --warn-soft: #fff4e5;
+    --radius: 14px;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 8px 24px rgba(16, 24, 40, .05);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header {
+    background: linear-gradient(135deg, #172554, #1e40af 60%, #2563eb);
+    color: #fff;
+    padding: 26px 0 30px;
+  }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 0 22px; }
+  .header-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 24px; letter-spacing: .2px; }
+  header .sub { margin: 4px 0 0; color: #c7d5ff; font-size: 13px; }
+  .badge {
+    background: rgba(255, 255, 255, .14);
+    border: 1px solid rgba(255, 255, 255, .25);
+    color: #e6edff;
+    border-radius: 999px;
+    padding: 4px 12px;
+    font-size: 12px;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+    padding-top: 22px;
+    padding-bottom: 48px;
+  }
+  @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 18px 20px;
+    margin-bottom: 16px;
+  }
+  .card h2 { margin: 0 0 12px; font-size: 15px; }
+  .hint { margin: 0 0 12px; color: var(--muted); font-size: 12.5px; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+  .grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 620px) { .grid, .grid.three { grid-template-columns: 1fr; } }
+  label.field { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--muted); }
+  label.field input {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    font: inherit;
+    color: var(--ink);
+    background: #fff;
+    outline: none;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  label.field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37, 99, 235, .14); }
+  .group + .group { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
+  .group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .group-head h2 { margin: 0; }
+  .tag {
+    font-size: 11px;
+    color: var(--accent-dark);
+    background: var(--accent-soft);
+    border-radius: 999px;
+    padding: 1px 9px;
+  }
+  .options { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 10px; }
+  .option {
+    display: flex;
+    gap: 9px;
+    align-items: flex-start;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    padding: 10px 12px;
+    cursor: pointer;
+    background: #fff;
+    transition: border-color .15s, background .15s;
+  }
+  .option:hover { border-color: #b9c8ea; }
+  .option:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+  .option input { margin-top: 3px; accent-color: var(--accent); }
+  .option-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .option-title { font-weight: 600; font-size: 13.5px; }
+  .option-desc { color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .option-module code { font-size: 11px; color: #475569; background: #f1f5f9; border-radius: 5px; padding: 1px 5px; }
+  .envs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  @media (max-width: 760px) { .envs { grid-template-columns: 1fr; } }
+  fieldset.env { border: 1px solid var(--line); border-radius: 11px; padding: 12px 14px 14px; margin: 0; }
+  fieldset.env legend { padding: 0 6px; font-weight: 600; color: var(--ink); font-size: 13px; }
+  .ds-fields { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+  .ds-fields.hidden { display: none; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--muted); font-size: 13px; }
+  .check input { accent-color: var(--accent); }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+  .btn {
+    border: 1px solid transparent;
+    border-radius: 10px;
+    padding: 10px 18px;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .15s, border-color .15s, opacity .15s;
+  }
+  .btn.primary { background: var(--accent); color: #fff; }
+  .btn.primary:hover { background: var(--accent-dark); }
+  .btn.secondary { background: #fff; color: var(--accent-dark); border-color: #c7d5f7; }
+  .btn.secondary:hover { background: var(--accent-soft); }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .result-card { position: sticky; top: 16px; }
+  .result { font-size: 13px; }
+  .result.empty { color: var(--muted); }
+  .banner { border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .banner.ok { background: var(--ok-soft); color: var(--ok); font-weight: 600; }
+  .banner.err { background: var(--err-soft); color: var(--err); font-weight: 600; word-break: break-word; }
+  .kv { margin: 0 0 12px; display: grid; grid-template-columns: 72px 1fr; gap: 4px 10px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; word-break: break-all; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .chip { background: var(--accent-soft); color: var(--accent-dark); border-radius: 7px; padding: 2px 8px; font-size: 12px; }
+  .chip.muted { background: #f1f5f9; color: #475569; }
+  .section-title { font-weight: 600; margin: 14px 0 6px; font-size: 13px; }
+  .rule { border-radius: 9px; padding: 8px 10px; margin-bottom: 8px; background: var(--warn-soft); color: var(--warn); }
+  .rule b { text-transform: uppercase; font-size: 11px; margin-right: 6px; }
+  ul.steps, ul.files { margin: 0; padding-left: 18px; }
+  ul.steps li { margin: 3px 0; }
+  ul.files { columns: 2; column-gap: 18px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: #3b475c; }
+  ul.files li { break-inside: avoid; }
+  @media (max-width: 560px) { ul.files { columns: 1; } }
+  details { margin-top: 6px; }
+  summary { cursor: pointer; color: var(--accent-dark); font-weight: 600; }
+  pre.next {
+    background: #0f172a;
+    color: #e2e8f0;
+    border-radius: 10px;
+    padding: 10px 12px;
+    overflow-x: auto;
+    margin: 6px 0 0;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .muted { color: var(--muted); }
+  .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; vertical-align: -1px; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap header-inner">
+    <div>
+      <h1>forge-generator</h1>
+      <p class="sub">Spring Boot 4 四层骨架 · FreeMarker 模板渲染 · 与 CLI 共用同一引擎</p>
+    </div>
+    <span class="badge" id="version">加载中…</span>
+  </div>
+</header>
+
+<main class="wrap layout">
+  <form id="form" onsubmit="return false">
+    <section class="card">
+      <h2>项目坐标</h2>
+      <div class="grid">
+        <label class="field">项目名<input id="name" autocomplete="off"></label>
+        <label class="field">groupId<input id="groupId" autocomplete="off"></label>
+        <label class="field">基础包名<input id="package" autocomplete="off"></label>
+        <label class="field">版本<input id="version" autocomplete="off"></label>
+        <label class="field">Java 版本<input id="javaVersion" autocomplete="off"></label>
+        <label class="field">Spring Boot 版本<input id="springBootVersion" autocomplete="off"></label>
+      </div>
+    </section>
+
+    <section class="card" id="groups">
+      <p class="hint">正在加载候选清单…</p>
+    </section>
+
+    <section class="card">
+      <h2>环境配置</h2>
+      <p class="hint">dev 端口与数据源会写入基础 application.yml；勾选“环境分层配置”后再额外生成 dev / prod 独立配置文件。</p>
+      <div class="envs" id="envs"></div>
+    </section>
+
+    <section class="card">
+      <h2>输出</h2>
+      <label class="field">输出目录<input id="out" placeholder="留空则生成到 ./&lt;项目名&gt;" autocomplete="off"></label>
+      <label class="check"><input type="checkbox" id="force"> 输出目录非空时覆盖同名文件（--force）</label>
+    </section>
+
+    <div class="actions">
+      <button type="button" class="btn secondary" id="btn-plan">预览计划</button>
+      <button type="button" class="btn primary" id="btn-generate">生成项目</button>
+    </div>
+  </form>
+
+  <aside class="card result-card">
+    <h2>结果</h2>
+    <div id="result" class="result empty">点击“预览计划”查看将生成的文件，或直接“生成项目”。</div>
+  </aside>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  const state = { options: null, packageDirty: false };
+
+  const $ = (id) => document.getElementById(id);
+  const val = (id) => $(id).value.trim();
+
+  function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[ch]));
+  }
+
+  function packageSegment(name) {
+    const cleaned = String(name || '').replace(/[^A-Za-z0-9]/g, '').toLowerCase();
+    if (!cleaned) return 'app';
+    return /^[0-9]/.test(cleaned) ? 'app' + cleaned : cleaned;
+  }
+
+  function derivePackage(groupId, name) {
+    const group = String(groupId || '').trim();
+    return group ? group + '.' + packageSegment(name) : packageSegment(name);
+  }
+
+  async function api(path, body) {
+    const init = body === undefined ? {} : {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    };
+    const response = await fetch(path, init);
+    let data;
+    try {
+      data = await response.json();
+    } catch (error) {
+      data = { ok: false, error: '响应不是合法 JSON（HTTP ' + response.status + '）' };
+    }
+    return data;
+  }
+
+  function fillProject(defaults) {
+    $('name').value = defaults.name || '';
+    $('groupId').value = defaults.groupId || '';
+    $('package').value = derivePackage(defaults.groupId, defaults.name);
+    $('version').value = defaults.version || '';
+    $('javaVersion').value = defaults.javaVersion || '';
+    $('springBootVersion').value = defaults.springBootVersion || '';
+  }
+
+  function renderGroups(groups) {
+    $('groups').innerHTML = groups.map((group) => {
+      const multi = !!group.multiple;
+      const defaults = Array.isArray(group.default) ? group.default : [group.default];
+      const cards = group.options.map((option) => {
+        const checked = defaults.includes(option.value) ? ' checked' : '';
+        const type = multi ? 'checkbox' : 'radio';
+        const moduleTag = option.module
+          ? '<span class="option-module"><code>' + escapeHtml(option.module) + '</code></span>'
+          : '';
+        return '<label class="option">'
+          + '<input type="' + type + '" name="' + escapeHtml(group.key) + '" value="' + escapeHtml(option.value) + '"' + checked + '>'
+          + '<span class="option-body">'
+          + '<span class="option-title">' + escapeHtml(option.label) + '</span>'
+          + '<span class="option-desc">' + escapeHtml(option.desc || '') + '</span>'
+          + moduleTag
+          + '</span></label>';
+      }).join('');
+      return '<div class="group" data-group="' + escapeHtml(group.key) + '">'
+        + '<div class="group-head"><h2>' + escapeHtml(group.label) + '</h2>'
+        + '<span class="tag">' + (multi ? '多选' : '单选') + '</span></div>'
+        + '<p class="hint">' + escapeHtml(group.desc || '') + '</p>'
+        + '<div class="options">' + cards + '</div>'
+        + '</div>';
+    }).join('');
+    $('groups').querySelectorAll('input[name="persistence"]').forEach((input) => {
+      input.addEventListener('change', toggleDatasource);
+    });
+  }
+
+  function renderEnvironments(options) {
+    const defaults = options.environmentDefaults || {};
+    const db = options.databaseDefaults || {};
+    $('envs').innerHTML = ['dev', 'prod'].map((env) => {
+      const ports = defaults[env] || {};
+      const adminPort = ports['admin-web'] ?? 8080;
+      const mobilePort = ports['mobile-api'] ?? 8081;
+      return '<fieldset class="env"><legend>' + env + '</legend>'
+        + '<div class="grid">'
+        + '<label class="field">admin-web 端口<input type="number" min="1" max="65535" data-env="' + env + '" data-kind="port" data-app="admin-web" value="' + adminPort + '"></label>'
+        + '<label class="field">mobile-api 端口<input type="number" min="1" max="65535" data-env="' + env + '" data-kind="port" data-app="mobile-api" value="' + mobilePort + '"></label>'
+        + '</div>'
+        + '<div class="ds-fields">'
+        + '<div class="grid">'
+        + '<label class="field">数据源 URL<input data-env="' + env + '" data-kind="db" data-field="url" value="' + escapeHtml(db.url || '') + '"></label>'
+        + '<label class="field">驱动<input data-env="' + env + '" data-kind="db" data-field="driver" value="' + escapeHtml(db.driver || '') + '"></label>'
+        + '<label class="field">用户名<input data-env="' + env + '" data-kind="db" data-field="username" value="' + escapeHtml(db.username || '') + '"></label>'
+        + '<label class="field">密码<input data-env="' + env + '" data-kind="db" data-field="password" value="' + escapeHtml(db.password || '') + '"></label>'
+        + '</div></div></fieldset>';
+    }).join('');
+    toggleDatasource();
+  }
+
+  function selectedValue(groupKey) {
+    const input = document.querySelector('#groups input[name="' + groupKey + '"]:checked');
+    return input ? input.value : null;
+  }
+
+  function toggleDatasource() {
+    const hasPersistence = selectedValue('persistence') !== 'none';
+    document.querySelectorAll('#envs .ds-fields').forEach((node) => {
+      node.classList.toggle('hidden', !hasPersistence);
+    });
+  }
+
+  function collectSelection() {
+    const selection = {
+      project: {
+        name: val('name'),
+        groupId: val('groupId'),
+        package: val('package'),
+        version: val('version'),
+        javaVersion: val('javaVersion'),
+        springBootVersion: val('springBootVersion')
+      }
+    };
+    for (const group of state.options.groups) {
+      const inputs = Array.from(document.querySelectorAll('#groups input[name="' + group.key + '"]:checked'));
+      if (group.multiple) {
+        selection[group.key] = inputs.map((input) => input.value);
+      } else {
+        selection[group.key] = inputs.length ? inputs[0].value : group.default;
+      }
+    }
+    const environments = {};
+    for (const env of ['dev', 'prod']) {
+      const ports = {};
+      for (const app of ['admin-web', 'mobile-api']) {
+        const raw = document.querySelector('#envs input[data-env="' + env + '"][data-kind="port"][data-app="' + app + '"]').value.trim();
+        const port = Number(raw);
+        if (!Number.isInteger(port) || port < 1 || port > 65535) {
+          throw new Error(env + ' ' + app + ' 端口需为 1–65535 的整数');
+        }
+        ports[app] = port;
+      }
+      const envOut = { ports: ports };
+      if (selection.persistence !== 'none') {
+        const datasource = {};
+        for (const field of ['url', 'username', 'password', 'driver']) {
+          datasource[field] = document.querySelector('#envs input[data-env="' + env + '"][data-kind="db"][data-field="' + field + '"]').value;
+        }
+        envOut.datasource = datasource;
+      }
+      environments[env] = envOut;
+    }
+    selection.environments = environments;
+    return selection;
+  }
+
+  function setBusy(busy) {
+    $('btn-plan').disabled = busy;
+    $('btn-generate').disabled = busy;
+    $('btn-plan').innerHTML = busy ? '<span class="spin"></span>处理中…' : '预览计划';
+    $('btn-generate').innerHTML = busy ? '<span class="spin"></span>处理中…' : '生成项目';
+  }
+
+  function renderError(message) {
+    $('result').className = 'result';
+    $('result').innerHTML = '<div class="banner err">' + escapeHtml(message || '未知错误') + '</div>';
+  }
+
+  function renderResult(data, mode) {
+    const result = $('result');
+    result.className = 'result';
+    let html = '';
+    if (!data.ok) {
+      html += '<div class="banner err">' + escapeHtml(data.error || '操作失败') + '</div>';
+    } else {
+      html += '<div class="banner ok">' + (mode === 'plan' ? '计划校验通过' : '项目生成成功') + '</div>';
+    }
+
+    if (data.project) {
+      const p = data.project;
+      html += '<dl class="kv">'
+        + '<dt>坐标</dt><dd>' + escapeHtml(p.groupId + ':' + p.name + ':' + p.version) + '</dd>'
+        + '<dt>基础包</dt><dd>' + escapeHtml(p.package) + '</dd>'
+        + '<dt>运行环境</dt><dd>Java ' + escapeHtml(p.javaVersion) + ' · Spring Boot ' + escapeHtml(p.springBootVersion) + '</dd>'
+        + '</dl>';
+    }
+
+    if (data.modules && data.modules.length) {
+      html += '<div class="section-title">模块</div><div class="chips">'
+        + data.modules.map((m) => '<span class="chip">' + escapeHtml(m) + '</span>').join('')
+        + '</div>';
+    }
+    if (data.foundation && data.foundation.length) {
+      html += '<div class="section-title">基础配置</div><div class="chips">'
+        + data.foundation.map((f) => '<span class="chip muted">' + escapeHtml(f) + '</span>').join('')
+        + '</div>';
+    }
+
+    if (data.ruleHits && data.ruleHits.length) {
+      html += '<div class="section-title">规则提示</div>'
+        + data.ruleHits.map((hit) => '<div class="rule"><b>' + escapeHtml(hit.level) + '</b>' + escapeHtml(hit.message) + '</div>').join('');
+    }
+
+    if (data.steps && data.steps.length) {
+      html += '<div class="section-title">' + (mode === 'plan' ? '计划' : '执行步骤') + '</div>'
+        + '<ul class="steps">' + data.steps.map((step) => '<li>' + escapeHtml(step) + '</li>').join('') + '</ul>';
+    }
+
+    if (data.ok && mode === 'generate' && data.output) {
+      html += '<div class="section-title">下一步</div>'
+        + '<pre class="next">cd ' + escapeHtml(data.output) + '\n./mvnw clean verify\n./mvnw -pl application/admin-web spring-boot:run</pre>';
+    }
+
+    if (data.files && data.files.length) {
+      const open = mode === 'plan' ? ' open' : '';
+      html += '<details' + open + '><summary>文件清单（' + data.files.length + ' 个）</summary>'
+        + '<ul class="files">' + data.files.map((file) => '<li>' + escapeHtml(file) + '</li>').join('') + '</ul>'
+        + '</details>';
+    }
+    result.innerHTML = html;
+  }
+
+  async function runPlan() {
+    setBusy(true);
+    try {
+      const selection = collectSelection();
+      const data = await api('/api/plan', selection);
+      renderResult(data, 'plan');
+    } catch (error) {
+      renderError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runGenerate() {
+    setBusy(true);
+    try {
+      const selection = collectSelection();
+      const data = await api('/api/generate', {
+        selection: selection,
+        out: val('out'),
+        force: $('force').checked
+      });
+      renderResult(data, 'generate');
+    } catch (error) {
+      renderError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function bind() {
+    $('name').addEventListener('input', () => {
+      if (!state.packageDirty) {
+        $('package').value = derivePackage($('groupId').value, $('name').value);
+      }
+    });
+    $('groupId').addEventListener('input', () => {
+      if (!state.packageDirty) {
+        $('package').value = derivePackage($('groupId').value, $('name').value);
+      }
+    });
+    $('package').addEventListener('input', () => {
+      state.packageDirty = true;
+    });
+    $('btn-plan').addEventListener('click', runPlan);
+    $('btn-generate').addEventListener('click', runGenerate);
+  }
+
+  async function init() {
+    bind();
+    try {
+      const options = await api('/api/options');
+      if (!options || !options.groups) {
+        throw new Error(options && options.error ? options.error : '候选清单加载失败');
+      }
+      state.options = options;
+      $('version').textContent = 'options v' + options.version;
+      fillProject(options.projectDefaults || {});
+      renderGroups(options.groups);
+      renderEnvironments(options);
+    } catch (error) {
+      renderError(error.message);
+      $('groups').innerHTML = '<p class="hint">候选清单加载失败，请确认服务已启动。</p>';
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
