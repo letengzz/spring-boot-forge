@@ -68,6 +68,7 @@
   - `application.yml`（两个应用）：始终写 `server.port`（dev 端口）；选持久化时写 dev 的 `datasource`（无论是否选 `env-config`）。
   - 勾选 `env-config`：额外生成 `application-dev.yml` 与 `application-prod.yml`，包含各自端口、`spring.application.name`（dev 为 `<app>-dev`，prod 为 `<app>`）与数据源；`application.yml` 的数据源仍保留作未激活 profile 时的默认值。
 - 提示规则：`security=sa-token` 且 `cache=none` 时输出 info 提示（建议多实例部署接入 Redis 与 `sa-token-redis`）；规则只提示不阻断生成。
+- 安全认证默认值：`spring-security` 与 `sa-token` 均默认拒绝未认证请求（公开 `/actuator/health/**`、`/actuator/info` 与 OpenAPI 文档）；生成的测试通过 `forge.security.enabled=false` 关闭校验，生产需自行配置用户源/登录端点。
 
 ## CLI 参数与模式
 

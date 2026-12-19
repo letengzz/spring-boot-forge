@@ -29,7 +29,7 @@ Spring Boot 4 分层模块化骨架 + 基于 **FreeMarker** 的独立项目生�
 spring-boot-forge/
 ├── pom.xml                       # 父 POM（四层骨架，同时聚合 generator 模块）
 ├── platform/                     # 平台基础
-│   ├── platform-api/             # 统一响应、错误码、领域异常（对外契约）
+│   ├── platform-api/             # 统一响应、错误码、领域异常、领域事件端口（对外契约）
 │   ├── platform-common/          # 通用工具与约定
 │   └── platform-core/            # 横切 web 约定、异常处理、运行时探针
 ├── business/                     # 业务中心
@@ -37,7 +37,7 @@ spring-boot-forge/
 │   └── product-center/           # 商品领域
 ├── integration/                  # 外部集成
 │   ├── third-party-api/          # Spring 7 声明式 HTTP 客户端 (@HttpExchange)
-│   └── message-queue/            # 事件发布抽象，默认日志实现
+│   └── message-queue/            # 事件发布端口的日志适配器
 ├── application/                  # 交付形态
 │   ├── admin-web/                # 管理后台 Web API，完整字段 + API 版本控制
 │   └── mobile-api/               # 移动端精简 API，只暴露摘要
@@ -55,7 +55,7 @@ spring-boot-forge/
 └── README.md
 ```
 
-**依赖方向**：`application → platform / business / integration`，`business → platform`，`integration` 独立。
+**依赖方向**：`application → platform / business / integration`，`business → platform`，`integration → platform-api`（仅依赖平台契约，不依赖 business / application）。领域事件端口 `DomainEvent` / `EventPublisher` 位于 `platform-api`，`business` 可直接发布事件，`integration/message-queue` 只提供适配实现。
 
 ## 快速开始
 
@@ -152,7 +152,7 @@ cd ../my-app
 | 分组 | 选项 | 生成位置 | 归属层 | 说明 |
 | --- | --- | --- | --- | --- |
 | 缓存 | none / **Redis** | `integration/cache-redis` | integration | `spring-boot-starter-data-redis`，含 `StringRedisTemplate` 示例 |
-| 安全认证 | none / **Spring Security** / **Sa-Token** | `platform/platform-security` 或 `platform/platform-auth` | platform | 单选互斥，只会生成其中一个；Security 默认拒绝（仅健康检查/OpenAPI 公开，其余认证，无状态；测试可用 `forge.security.enabled=false`），Sa-Token 用 `sa-token-spring-boot4-starter` 1.46.0 注解驱动 |
+| 安全认证 | none / **Spring Security** / **Sa-Token** | `platform/platform-security` 或 `platform/platform-auth` | platform | 单选互斥，只会生成其中一个；两者默认拒绝（仅健康检查/OpenAPI 公开，其余接口要求认证，无状态；测试或自定义登录流程可用 `forge.security.enabled=false`），Spring Security 返回 401/403 JSON 信封，Sa-Token 用 `sa-token-spring-boot4-starter` 1.46.0，默认拦截器校验登录并把 `NotLoginException` 等映射为统一信封 |
 | 持久化 | none / **JDBC** / **JPA** / **MyBatis-Plus** / **MyBatis-Flex** | `integration/persistence-*` | integration | H2 内存库示例；JPA/MP/Flex 模块自带扫描配置类注册实体/仓库/Mapper；MP 用 `mybatis-plus-spring-boot4-starter` 3.5.19，Flex 用 `mybatis-flex-spring-boot4-starter` 1.11.8 |
 | 基础配置 | 环境分层 / CORS / OpenAPI / 结构化日志 | 两个 `application/*` | application | 多选；`env-config` 按 dev/prod 写端口与数据库；OpenAPI 用 springdoc 3.3.0 |
 
@@ -218,10 +218,10 @@ cp -r .workbuddy/skills/spring-boot-forge ~/.workbuddy/skills/
 ## 骨架自带约定
 
 - record DTO + JSpecify 空安全 + 统一 `ApiResponse`
-- 统一异常处理：业务异常与框架异常都输出 `ApiResponse` 信封，并保留 HTTP 语义（400 / 404 / 405 / 406 / 415），仅未知异常返回 500
+- 统一异常处理：业务异常与框架异常（含参数校验 `ConstraintViolationException`、Sa-Token 未登录/无权限）都输出 `ApiResponse` 信封，并保留 HTTP 语义（400 / 401 / 403 / 404 / 405 / 406 / 415），仅未知异常返回 500
 - 跨域：`cors` 默认只放行本地开发来源，`allowCredentials` 默认关闭（`forge.cors.allow-credentials`），请求头按需列举
 - 结构化日志：勾选后在 `application.yml` 写入 `logging.structured.format.console: ecs`
 - Spring Framework 7 API 版本控制：`API-Version` Header（默认 v1，v2 返回完整 `Product`）
-- 声明式 HTTP 客户端（`@HttpExchange`）与事件发布抽象（默认日志实现）
+- 声明式 HTTP 客户端（`@HttpExchange`）与事件发布抽象（`platform-api` 端口 + `integration/message-queue` 默认日志适配器）
 - 虚拟线程：`spring.threads.virtual.enabled=true`
 - 测试：`MockMvcTester`、`RestTestClient`、`@MockitoBean`（`@MockBean` 在 Boot 4 已移除）

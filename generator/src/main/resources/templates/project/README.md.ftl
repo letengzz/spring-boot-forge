@@ -11,7 +11,7 @@ integration/   外部集成（third-party-api / message-queue + 可选集成模�
 application/   交付形态（admin-web / mobile-api，可独立启动与打包）
 ```
 
-依赖方向：`application -> platform / business / integration`，`business -> platform`，`integration` 独立。
+依赖方向：`application -> platform / business / integration`，`business -> platform`，`integration -> platform-api`（仅依赖平台契约，不依赖 business / application）。领域事件端口 `DomainEvent` / `EventPublisher` 位于 `platform-api`，`integration/message-queue` 仅提供适配实现。
 
 ## 已选模块
 
@@ -52,6 +52,9 @@ application/   交付形态（admin-web / mobile-api，可独立启动与打包�
 - `application.yml` 中的日志级别按基础包名 `[=basePackage]` 配置，可直接调整。
 [#if springSecurity]
 - Spring Security 默认拒绝访问：仅 `/actuator/health/**`、`/actuator/info` 与 OpenAPI 文档公开，其余接口需认证且无状态；测试通过 `forge.security.enabled=false` 关闭过滤链，生产请配置真实用户源。
+[/#if]
+[#if saToken]
+- Sa-Token 默认拒绝访问：拦截器对除 `/actuator/health/**`、`/actuator/info` 与 OpenAPI 文档外的请求执行登录校验，未登录/无权限返回统一 JSON 信封（401/403）；测试通过 `forge.security.enabled=false` 关闭校验。登录端点需自行实现并调用 `StpUtil.login(userId)`，注解鉴权（`@SaCheckLogin` / `@SaCheckRole`）继续生效。
 [/#if]
 [#if cors]
 - CORS 来源通过 `forge.cors.allowed-origins` 配置（逗号分隔），`forge.cors.allow-credentials` 默认 `false`；开启凭据时不要使用 `*`。

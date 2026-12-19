@@ -60,7 +60,7 @@ cd /abs/path/my-app && ./mvnw -B clean verify
 | 分组 | 类型 | 可选值 | 默认 |
 | --- | --- | --- | --- |
 | `cache` | 单选 | `none`、`redis` | `none` |
-| `security` | 单选 | `none`、`spring-security`、`sa-token`（两者互斥） | `none` |
+| `security` | 单选 | `none`、`spring-security`、`sa-token`（两者互斥；默认均拒绝未认证请求，`forge.security.enabled=false` 仅用于测试/自定义登录流程） | `none` |
 | `persistence` | 单选 | `none`、`jdbc`、`jpa`、`mybatis-plus`、`mybatis-flex` | `none` |
 | `foundation` | 多选 | `env-config`、`cors`、`openapi`、`structured-logging` | `["env-config", "cors"]` |
 
@@ -80,7 +80,8 @@ cd /abs/path/my-app && ./mvnw -B clean verify
 - 默认端口：`admin-web` 8080，`mobile-api` 8081；同一环境内两个应用不能同端口，dev 与 prod 可相同。
 - 基础 `application.yml` 始终写 `server.port`（取 dev 端口）；选择持久化时写 `datasource`（未勾选 `env-config` 也生效，使用归一化后的 dev 数据源）。勾选 `env-config` 会额外生成两个应用各自的 `application-dev.yml` / `application-prod.yml`，按 profile 覆盖端口与数据源。
 - 选择 Redis 但本机未启动 Redis 时，`/actuator/health` 整体为 DOWN（Redis 健康指示器），`/actuator/health/liveness`、`/actuator/health/readiness` 为 UP，业务接口正常；这是预期行为，不是生成缺陷。
-- 统一异常处理输出 `ApiResponse` 信封并保留 HTTP 语义：404（未知路径）、400（参数错误/非法 JSON）、405（方法不支持）、415（媒体类型不支持），未知异常 500。
+- 统一异常处理输出 `ApiResponse` 信封并保留 HTTP 语义：404（未知路径）、400（参数错误/非法 JSON/约束校验）、401/403（Spring Security 或 Sa-Token 认证失败）、405（方法不支持）、415（媒体类型不支持），未知异常 500。
+- 领域事件端口 `DomainEvent` / `EventPublisher` 在 `platform-api`，`integration/message-queue` 仅提供日志适配器；避免 business 依赖 integration。
 - 生成的工程是独立 Maven 工程，不依赖本仓库或生成器；`mvnw` 与 `.mvn/wrapper/` 已包含。
 
 ## 维护本仓库
