@@ -1,0 +1,198 @@
+{
+  "version": "1.0.0",
+  "groups": [
+    {
+      "key": "cache",
+      "label": "缓存",
+      "multiple": false,
+      "default": "none",
+      "desc": "是否引入 Redis。选中后生成独立模块 forge-redis，含连接配置与 StringRedisTemplate 用法示例。",
+      "options": [
+        {
+          "value": "none",
+          "label": "不启用",
+          "desc": "零依赖，最小产物",
+          "module": null,
+          "deps": [],
+          "config": ""
+        },
+        {
+          "value": "redis",
+          "label": "Redis",
+          "desc": "spring-boot-starter-data-redis（Boot 4 官方 starter）",
+          "module": "forge-redis",
+          "deps": [
+            { "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-data-redis" }
+          ],
+          "config": "spring:\n  data:\n    redis:\n      host: ${REDIS_HOST:localhost}\n      port: ${REDIS_PORT:6379}\n      timeout: 3s"
+        }
+      ]
+    },
+    {
+      "key": "security",
+      "label": "安全框架",
+      "multiple": false,
+      "default": "none",
+      "desc": "Spring Security 7。与 Sa-Token 同时选中会给出冲突提示（过滤器链叠加）。",
+      "options": [
+        {
+          "value": "none",
+          "label": "不启用",
+          "desc": "不引入安全框架",
+          "module": null,
+          "deps": [],
+          "config": ""
+        },
+        {
+          "value": "spring-security",
+          "label": "Spring Security",
+          "desc": "spring-boot-starter-security，含最小 SecurityFilterChain",
+          "module": "forge-security",
+          "deps": [
+            { "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-security" }
+          ],
+          "config": "logging:\n  level:\n    org.springframework.security: INFO"
+        }
+      ]
+    },
+    {
+      "key": "auth",
+      "label": "认证方案",
+      "multiple": false,
+      "default": "none",
+      "desc": "Sa-Token 1.46.0 起官方支持 Spring Boot 4，使用 sa-token-spring-boot4-starter。",
+      "options": [
+        {
+          "value": "none",
+          "label": "不启用",
+          "desc": "不引入认证框架",
+          "module": null,
+          "deps": [],
+          "config": ""
+        },
+        {
+          "value": "sa-token",
+          "label": "Sa-Token",
+          "desc": "cn.dev33:sa-token-spring-boot4-starter:1.46.0",
+          "module": "forge-sa-token",
+          "deps": [
+            { "groupId": "cn.dev33", "artifactId": "sa-token-spring-boot4-starter", "version": "1.46.0" }
+          ],
+          "config": "sa-token:\n  token-name: forge-token\n  timeout: 2592000\n  active-timeout: -1\n  is-concurrent: true\n  is-share: false"
+        }
+      ]
+    },
+    {
+      "key": "persistence",
+      "label": "持久化",
+      "multiple": false,
+      "default": "none",
+      "desc": "生成独立模块 forge-persistence-*，内置 H2 内存库示例，开箱可跑。",
+      "options": [
+        {
+          "value": "none",
+          "label": "不启用",
+          "desc": "无数据库依赖",
+          "module": null,
+          "deps": [],
+          "config": ""
+        },
+        {
+          "value": "jdbc",
+          "label": "Spring JDBC",
+          "desc": "spring-boot-starter-jdbc + JdbcClient 示例",
+          "module": "forge-persistence-jdbc",
+          "deps": [
+            { "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-jdbc" },
+            { "groupId": "com.h2database", "artifactId": "h2", "scope": "runtime" }
+          ],
+          "config": "spring:\n  datasource:\n    url: jdbc:h2:mem:forge;DB_CLOSE_DELAY=-1\n    driver-class-name: org.h2.Driver\n    username: sa\n    password:"
+        },
+        {
+          "value": "jpa",
+          "label": "Spring Data JPA",
+          "desc": "Hibernate 7 + spring-boot-starter-data-jpa",
+          "module": "forge-persistence-jpa",
+          "deps": [
+            { "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-data-jpa" },
+            { "groupId": "com.h2database", "artifactId": "h2", "scope": "runtime" }
+          ],
+          "config": "spring:\n  datasource:\n    url: jdbc:h2:mem:forge;DB_CLOSE_DELAY=-1\n    driver-class-name: org.h2.Driver\n    username: sa\n    password:\n  jpa:\n    hibernate:\n      ddl-auto: update"
+        },
+        {
+          "value": "mybatis-plus",
+          "label": "MyBatis-Plus",
+          "desc": "com.baomidou:mybatis-plus-spring-boot4-starter:3.5.19（3.5.13+ 支持 Boot 4）",
+          "module": "forge-persistence-mybatis-plus",
+          "deps": [
+            { "groupId": "com.baomidou", "artifactId": "mybatis-plus-spring-boot4-starter", "version": "3.5.19" },
+            { "groupId": "com.h2database", "artifactId": "h2", "scope": "runtime" }
+          ],
+          "config": "spring:\n  datasource:\n    url: jdbc:h2:mem:forge;DB_CLOSE_DELAY=-1\n    driver-class-name: org.h2.Driver\n    username: sa\n    password:"
+        }
+      ]
+    },
+    {
+      "key": "foundation",
+      "label": "基础配置",
+      "multiple": true,
+      "default": ["env-config", "cors"],
+      "desc": "通用工程能力：环境分层、跨域、OpenAPI 文档、结构化日志。不产生独立模块，直接落到 forge-app。",
+      "options": [
+        {
+          "value": "env-config",
+          "label": "环境分层配置",
+          "desc": "生成 application-dev.yml / application-prod.yml，敏感值走环境变量",
+          "module": null,
+          "deps": [],
+          "config": "",
+          "files": [
+            "forge-app/src/main/resources/application-dev.yml",
+            "forge-app/src/main/resources/application-prod.yml"
+          ]
+        },
+        {
+          "value": "cors",
+          "label": "跨域配置",
+          "desc": "生成 CorsConfig.java，允许的前端来源由 CORS_ALLOWED_ORIGINS 控制",
+          "module": null,
+          "deps": [],
+          "config": "",
+          "files": ["forge-app/src/main/java/io/github/letengzz/forge/config/CorsConfig.java"]
+        },
+        {
+          "value": "openapi",
+          "label": "OpenAPI 文档",
+          "desc": "springdoc-openapi-starter-webmvc-ui:3.1.1（2.x 不兼容 Boot 4）",
+          "module": null,
+          "deps": [],
+          "appDeps": [
+            { "groupId": "org.springdoc", "artifactId": "springdoc-openapi-starter-webmvc-ui", "version": "3.1.1" }
+          ],
+          "config": "springdoc:\n  api-docs:\n    path: /v3/api-docs\n  swagger-ui:\n    path: /swagger-ui.html",
+          "files": ["forge-app/src/main/java/io/github/letengzz/forge/config/OpenApiConfig.java"]
+        },
+        {
+          "value": "structured-logging",
+          "label": "结构化日志",
+          "desc": "控制台输出 ECS JSON，便于日志系统采集",
+          "module": null,
+          "deps": [],
+          "config": "logging:\n  structured:\n    format:\n      console: ecs"
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "when": { "security": "spring-security", "auth": "sa-token" },
+      "level": "warn",
+      "message": "同时启用 Spring Security 与 Sa-Token 会叠加两套过滤器链，通常只需其一。如确需共存，请自行调整过滤器顺序。"
+    },
+    {
+      "when": { "persistence": "jpa", "auth": "sa-token" },
+      "level": "info",
+      "message": "Sa-Token 的会话默认存内存；多实例部署时建议再选 Redis 并接入 sa-token-redis 插件。"
+    }
+  ]
+}
