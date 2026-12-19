@@ -16,5 +16,6 @@ target/
 .DS_Store
 Thumbs.db
 
-# WorkBuddy internal state
-.workbuddy/
+# WorkBuddy internal state（仅项目级 skills 随仓库共享）
+.workbuddy/*
+!.workbuddy/skills/

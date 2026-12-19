@@ -197,6 +197,24 @@ templates/
 
 标签格式为 `v<生成器版本>-boot<Spring Boot 版本>`，如 `v0.1.0-boot4.2.0`。完整工作流、升级新 Spring Boot 版本的步骤与命令速查见 [`docs/branching.md`](docs/branching.md)。
 
+## Agent Skill
+
+仓库内置项目级技能 `.workbuddy/skills/spring-boot-forge/`，让 AI 助手按统一流程使用和扩展本项目：
+
+```text
+.workbuddy/skills/spring-boot-forge/
+├── SKILL.md                        # 触发场景、生成流程、仓库维护原则、分支发布约定
+└── references/
+    ├── selection-schema.md         # 选择 JSON 全字段、CLI 参数、校验规则、回执与 Web API
+    └── maintenance.md              # 模板映射、上下文变量、新增模块/基础配置、升级 Boot 版本清单
+```
+
+在 WorkBuddy 中打开本仓库即可自动识别该技能；如需在其他工作区使用，可复制到用户技能目录：
+
+```bash
+cp -r .workbuddy/skills/spring-boot-forge ~/.workbuddy/skills/
+```
+
 ## 骨架自带约定
 
 - record DTO + JSpecify 空安全 + 统一 `ApiResponse`
