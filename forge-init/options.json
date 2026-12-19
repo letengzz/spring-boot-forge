@@ -112,6 +112,17 @@
             { "groupId": "com.h2database", "artifactId": "h2", "scope": "runtime" }
           ],
           "config": "spring:\n  datasource:\n    url: jdbc:h2:mem:forge;DB_CLOSE_DELAY=-1\n    driver-class-name: org.h2.Driver\n    username: sa\n    password:"
+        },
+        {
+          "value": "mybatis-flex",
+          "label": "MyBatis-Flex",
+          "desc": "com.mybatis-flex:mybatis-flex-spring-boot4-starter:1.11.8，落盘 integration/persistence-mybatis-flex",
+          "module": "integration/persistence-mybatis-flex",
+          "deps": [
+            { "groupId": "com.mybatis-flex", "artifactId": "mybatis-flex-spring-boot4-starter", "version": "1.11.8" },
+            { "groupId": "com.h2database", "artifactId": "h2", "scope": "runtime" }
+          ],
+          "config": "spring:\n  datasource:\n    url: jdbc:h2:mem:forge;DB_CLOSE_DELAY=-1\n    driver-class-name: org.h2.Driver\n    username: sa\n    password:"
         }
       ]
     },

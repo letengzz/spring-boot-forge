@@ -44,7 +44,7 @@ spring-boot-forge/
 ├── integration/                  # 外部集成
 │   ├── third-party-api/          # Spring 7 声明式 HTTP 客户端 (@HttpExchange)
 │   ├── message-queue/            # 事件发布抽象，默认日志实现
-│   └── (可选) cache-redis/ persistence-jdbc/ persistence-jpa/ persistence-mybatis-plus/
+│   └── (可选) cache-redis/ persistence-jdbc/ persistence-jpa/ persistence-mybatis-plus/ persistence-mybatis-flex/
 ├── application/                  # 交付形态（共享依赖与 marker）
 │   ├── admin-web/                # 管理后台 Web API，完整字段 + API 版本控制
 │   └── mobile-api/               # 移动端精简 API，只暴露摘要
@@ -81,7 +81,7 @@ curl http://localhost:8081/api/m/products
 | --- | --- | --- | --- | --- |
 | 缓存 | none / **Redis** | `integration/cache-redis` | integration | `spring-boot-starter-data-redis`，含 `StringRedisTemplate` 示例 |
 | 安全认证 | none / **Spring Security** / **Sa-Token** | `platform/platform-security` 或 `platform/platform-auth` | platform | 单选互斥，只会落盘其中一个；Security 用最小 `SecurityFilterChain`，Sa-Token 用 `sa-token-spring-boot4-starter` 1.46.0 |
-| 持久化 | none / **JDBC** / **JPA** / **MyBatis-Plus** | `integration/persistence-*` | integration | H2 内存库开箱可跑；MP 用 `mybatis-plus-spring-boot4-starter` 3.5.19 |
+| 持久化 | none / **JDBC** / **JPA** / **MyBatis-Plus** / **MyBatis-Flex** | `integration/persistence-*` | integration | H2 内存库开箱可跑；MP 用 `mybatis-plus-spring-boot4-starter` 3.5.19，Flex 用 `mybatis-flex-spring-boot4-starter` 1.11.8 |
 | 基础配置 | 环境分层 / CORS / OpenAPI / 结构化日志 | 两个 `application/*` | application | 多选；OpenAPI 用 springdoc 3.1.1（2.x 不兼容 Boot 4） |
 
 Spring Security 与 Sa-Token 属于同一组互斥单选，不会同时落盘；旧选择文件里的 `auth` 字段仍可导入，会映射到 `security`。
