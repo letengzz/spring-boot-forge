@@ -231,7 +231,15 @@ class GeneratorEngineTest {
         assertTrue(Files.isRegularFile(out.resolve("generator.config.json")));
         assertTrue(read(out, "README.md").contains("`platform/platform-auth`"));
         assertTrue(Files.isRegularFile(out.resolve("mvnw")));
+        if (java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
+            assertTrue(Files.isExecutable(out.resolve("mvnw")), "generated mvnw must be executable");
+        }
         assertTrue(Files.size(out.resolve(".mvn/wrapper/maven-wrapper.jar")) > 1024);
+
+        String receiptText = read(out, "generator.config.json");
+        assertFalse(receiptText.contains("devpass"), "receipt must not contain datasource passwords");
+        assertTrue(receiptText.contains("\"password\" : \"***\"")
+                || receiptText.contains("\"password\":\"***\""), receiptText);
 
         for (String file : textFiles(out)) {
             String text = read(out, file);
@@ -405,6 +413,63 @@ class GeneratorEngineTest {
         assertFalse(Files.exists(legacy.resolve("integration/cache-redis")));
         assertFalse(Files.exists(legacy.resolve("application/admin-web/src/main/resources/application-dev.yml")));
         assertTrue(Files.isRegularFile(legacy.resolve("pom.xml")));
+    }
+
+    @Test
+    void forgedReceiptsAndSymlinksCannotDeleteOutsideFiles(@TempDir Path tempDir) throws IOException {
+        Options options = options();
+        Map<String, Object> raw = selection("{\"foundation\":[]}");
+        Map<String, Object> normalized = GeneratorEngine.normalize(options, raw);
+        Project project = GeneratorEngine.resolveProject(options, raw, Map.of());
+        Path out = tempDir.resolve("safe");
+        assertTrue(GeneratorEngine.generate(project, options, normalized, out, false, false).ok());
+
+        Path userFile = out.resolve("platform/platform-api/USER_NOTES.md");
+        Files.writeString(userFile, "keep");
+        Path outside = tempDir.resolve("outside");
+        Files.createDirectories(outside);
+        Path outsideFile = outside.resolve("pom.xml");
+        Files.writeString(outsideFile, "important");
+        Files.createDirectories(out.resolve("integration"));
+        Path link = out.resolve("integration/cache-redis");
+        try {
+            Files.createSymbolicLink(link, outside);
+        } catch (UnsupportedOperationException | IOException exception) {
+            return;
+        }
+        tools.jackson.databind.json.JsonMapper mapper = new tools.jackson.databind.json.JsonMapper();
+        Map<String, Object> receipt = mapper.readValue(read(out, "generator.config.json"), Map.class);
+        receipt.put("files", List.of("platform/platform-api/USER_NOTES.md",
+                "integration/cache-redis/pom.xml"));
+        Files.writeString(out.resolve("generator.config.json"), mapper.writeValueAsString(receipt));
+
+        GenerateResult regenerated = GeneratorEngine.generate(project, options, normalized, out, true, false);
+        assertTrue(regenerated.ok(), () -> "regeneration failed: " + regenerated.error());
+        assertTrue(Files.isRegularFile(userFile), "unknown path from forged receipt must be ignored");
+        assertTrue(Files.isRegularFile(outsideFile), "symlink target must never be deleted");
+
+        receipt.put("generator", "other-tool");
+        receipt.put("files", List.of("platform/platform-api/USER_NOTES.md"));
+        Files.writeString(out.resolve("generator.config.json"), mapper.writeValueAsString(receipt));
+        assertTrue(GeneratorEngine.generate(project, options, normalized, out, true, false).ok());
+        assertTrue(Files.isRegularFile(userFile), "untrusted receipt must not delete files");
+    }
+
+    @Test
+    void cliRejectsConflictingOrDanglingFlags() throws IOException {
+        for (String[] args : List.of(
+                new String[] {"--web", "--interactive"},
+                new String[] {"--interactive", "--web"},
+                new String[] {"--no-open"},
+                new String[] {"--no-open", "--defaults"})) {
+            ByteArrayOutputStream err = new ByteArrayOutputStream();
+            int code = GeneratorCli.run(args,
+                    new BufferedReader(new StringReader("")),
+                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+                    new PrintStream(err, true, StandardCharsets.UTF_8));
+            assertEquals(1, code, String.join(" ", args));
+            assertTrue(err.toString(StandardCharsets.UTF_8).contains("错误"), err.toString(StandardCharsets.UTF_8));
+        }
     }
 
     @Test

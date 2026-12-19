@@ -66,6 +66,15 @@ class GeneratorServerTest {
             assertEquals(415, plain.statusCode(), plain.body());
             assertTrue(plain.body().contains("\"ok\":false"));
 
+            // prefix lookalikes such as application/jsonp are not JSON either
+            HttpResponse<String> jsonp = post(base.resolve("/api/plan"), "application/jsonp", null, selection);
+            assertEquals(415, jsonp.statusCode(), jsonp.body());
+
+            // JSON with legal charset parameter is accepted
+            HttpResponse<String> charset = post(base.resolve("/api/plan"),
+                    "application/json; charset=utf-8", null, selection);
+            assertEquals(200, charset.statusCode(), charset.body());
+
             // same-origin browser requests pass
             String origin = base.toString().replaceAll("/$", "");
             assertEquals(200, post(base.resolve("/api/plan"), "application/json", origin, selection).statusCode());
@@ -84,6 +93,10 @@ class GeneratorServerTest {
             // security headers are present
             HttpResponse<String> page = get(base);
             assertEquals("nosniff", page.headers().firstValue("X-Content-Type-Options").orElse(""));
+            assertEquals("DENY", page.headers().firstValue("X-Frame-Options").orElse(""));
+            assertEquals("no-referrer", page.headers().firstValue("Referrer-Policy").orElse(""));
+            assertTrue(page.headers().firstValue("Content-Security-Policy").orElse("")
+                    .contains("frame-ancestors 'none'"));
         }
     }
 
