@@ -6,7 +6,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: '*'
+        include: health,info,metrics,loggers
 
 server:
   port: [=environments.dev.ports['mobile-api']]

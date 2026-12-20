@@ -10,6 +10,7 @@ import io.github.letengzz.forge.generator.GeneratorModel.ProjectDefaults;
 import io.github.letengzz.forge.generator.GeneratorModel.RuleHit;
 import java.awt.Desktop;
 import java.io.BufferedReader;
+import java.io.Console;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
@@ -59,7 +60,7 @@ public final class GeneratorCli {
               --package <pkg>       基础包名，默认 <groupId>.<项目名>（规范化为合法包段）
               --version <ver>       项目版本，默认 0.0.1-SNAPSHOT
               --java <ver>          Java 版本，默认 25
-              --boot <ver>          Spring Boot 版本，默认 4.2.0
+              --boot <ver>          Spring Boot 版本，默认 4.2.1
               --force               输出目录非空时覆盖同名文件
               --dry-run             只打印计划，不写入任何文件
               --list                列出候选清单
@@ -111,17 +112,14 @@ public final class GeneratorCli {
         boolean defaults = false;
         boolean force = false;
         boolean dryRun = false;
-        boolean web = args.length == 0;
+        boolean explicitWeb = false;
         boolean noOpen = false;
         boolean interactiveFlag = false;
         Integer port = null;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
-                case "--web", "--serve" -> web = true;
-                case "--interactive" -> {
-                    interactiveFlag = true;
-                    web = false;
-                }
+                case "--web", "--serve" -> explicitWeb = true;
+                case "--interactive" -> interactiveFlag = true;
                 case "--no-open" -> noOpen = true;
                 case "--port" -> port = parsePort(value(args, ++i, "--port"));
                 case "--list" -> list = true;
@@ -142,6 +140,13 @@ public final class GeneratorCli {
                 case "--boot" -> overrides.put("springBootVersion", value(args, ++i, "--boot"));
                 default -> throw new IllegalArgumentException("未知参数：" + args[i] + "（--help 查看用法）");
             }
+        }
+        boolean web = explicitWeb || args.length == 0;
+        if (explicitWeb && interactiveFlag) {
+            throw new IllegalArgumentException("Web 模式不能与 --interactive 同时使用");
+        }
+        if (noOpen && !web) {
+            throw new IllegalArgumentException("--no-open 只能与 --web / --serve 一起使用");
         }
         if (port != null && !web) {
             throw new IllegalArgumentException("--port 只能与 --web / --serve 一起使用");
@@ -336,7 +341,7 @@ public final class GeneratorCli {
                     Map<String, Object> database = new LinkedHashMap<>();
                     database.put("url", prompt(in, out, env + " 数据源 URL", dataSourceDefaults.url()));
                     database.put("username", prompt(in, out, env + " 数据源用户名", dataSourceDefaults.username()));
-                    database.put("password", prompt(in, out, env + " 数据源密码", dataSourceDefaults.password()));
+                    database.put("password", promptSecret(in, out, env + " 数据源密码", dataSourceDefaults.password()));
                     database.put("driver", prompt(in, out, env + " 数据源驱动", dataSourceDefaults.driver()));
                     envMap.put("datasource", database);
                 }
@@ -422,6 +427,29 @@ public final class GeneratorCli {
         }
         String trimmed = line.trim();
         return trimmed.isEmpty() ? defaultValue : trimmed;
+    }
+
+    /** Password prompt: hidden when a real console is attached, readable fallback when piped. */
+    private static String promptSecret(
+            BufferedReader in, PrintStream out, String label, String defaultValue) throws IOException {
+        Console console = System.console();
+        if (console != null) {
+            out.print(label + (defaultValue == null || defaultValue.isEmpty()
+                    ? "" : " [留空使用默认值]") + ": ");
+            out.flush();
+            char[] chars = console.readPassword();
+            if (chars == null) {
+                throw new IllegalArgumentException("交互输入已结束；请使用 --selection <file> 或 --defaults");
+            }
+            try {
+                String value = new String(chars);
+                return value.isEmpty() ? defaultValue : value;
+            } finally {
+                java.util.Arrays.fill(chars, '\0');
+            }
+        }
+        out.println("（当前不是交互终端，密码输入会回显；建议改用环境变量或 --selection 文件）");
+        return prompt(in, out, label, defaultValue);
     }
 
     private static int intPrompt(BufferedReader in, PrintStream out, String label, int defaultValue)

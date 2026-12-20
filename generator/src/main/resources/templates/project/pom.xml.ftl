@@ -27,6 +27,8 @@
     <properties>
         <java.version>[=javaVersion]</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- 覆盖 Boot BOM 管理的 Jackson，确保包含最新安全修复 -->
+        <jackson-bom.version>3.1.10</jackson-bom.version>
     </properties>
 
     <dependencyManagement>

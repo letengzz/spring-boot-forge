@@ -6,13 +6,13 @@
 
 ```text
 spring-boot-forge/
-├── pom.xml                     # 基线父 POM（Spring Boot 4.2.0 parent，聚合四层 + generator）
+├── pom.xml                     # 基线父 POM（Spring Boot 4.2.1 parent，聚合四层 + generator）
 ├── platform/                   # 平台层：platform-api / platform-common / platform-core
 ├── business/                   # 业务层：user-center / product-center
-├── integration/                # 集成层：third-party-api / message-queue
+├── integration/                # 集成层：third-party-api / message-queue（事件端口适配）
 ├── application/                # 交付层：admin-web、mobile-api
 ├── generator/                  # 独立生成器（不继承根 POM）
-│   ├── pom.xml                 # FreeMarker 2.3.35 + Jackson 3.1.8 + JUnit 6；Shade 打可执行 jar
+│   ├── pom.xml                 # FreeMarker 2.3.35 + Jackson 3.1.10 + JUnit 6；Shade 打可执行 jar
 │   └── src/main/
 │       ├── java/io/github/letengzz/forge/generator/
 │       │   ├── GeneratorEngine.java   # 归一化、坐标解析、规划、模板收集、渲染、verify
@@ -36,7 +36,7 @@ spring-boot-forge/
 | --- | --- | --- |
 | `templates/project/` | 每次生成 | 四层骨架全部文件（POM、Java 源码、测试、`application.yml`、README、`.gitignore`）；对应根目录基线 |
 | `templates/modules/<layer>/<artifact>/` | 每个选中模块 | 模块 `pom.xml.ftl` 与源码；父 POM 为 `<layer>` 聚合 POM，目录路径即 `option.module` |
-| `templates/foundations/<option>/` | 每个选中基础配置 | 镜像目标路径（如 `foundations/cors/application/admin-web/...`）；`env-config` 4 个 yml、`cors` 2 个 `CorsConfig`、`openapi` 1 个 `OpenApiConfig`；`structured-logging` 无文件，仅靠 yml 条件 |
+| `templates/foundations/<option>/` | 每个选中基础配置 | 镜像目标路径（如 `foundations/cors/application/admin-web/...`）；`env-config` 4 个 yml、`cors` 2 个 `CorsConfig`、`openapi` 1 个 `OpenApiConfig`；`structured-logging` 无文件，仅靠 yml 条件（`verify()` 同时检查两个应用 `application.yml` 的 `console: ecs`） |
 | `templates/wrapper/` | 每次生成 | `mvnw`、`mvnw.cmd`、`.mvn/wrapper/*`，按字节复制 |
 
 收集规则（`GeneratorEngine.collectEntries`）：
@@ -132,12 +132,16 @@ spring-boot-forge/
 | `java -jar generator/target/forge-generator.jar --selection <json> --out <tmp>` + `cd <tmp> && mvn -B clean verify` | 生成物端到端构建验证（改模板/模块/依赖后必做） |
 | `java -jar generator/target/forge-generator.jar --web --port 18095 --no-open` + curl/浏览器 | 页面与接口冒烟（改 `GeneratorServer` 或 `web/index.html` 后做） |
 
-测试/手工验证产生的临时工程应放在仓库外，结束后清理；不要把 `generator/target/`、临时选择文件或生成目录提交。当前 generator 有 12 项测试；修改测试数量后同步更新 `SKILL.md` 或 README 中的描述（如有）。
+测试/手工验证产生的临时工程应放在仓库外，结束后清理；不要把 `generator/target/`、临时选择文件或生成目录提交。当前 generator 有 15 项测试；修改测试数量后同步更新 `SKILL.md` 或 README 中的描述（如有）。
 
 ## 已知注意事项
 
-- 生成回执会记录 `files` 清单，`--force` 清理依赖它；手动删除生成回执后再用 `--force` 会走“旧回执兜底”逻辑（按生成器自有目录/根文件处理），验证清理行为时两种路径都要覆盖。
-- `GeneratorServer` 的安全校验（Host / Origin / Content-Type）与 `--web` 参数互斥逻辑在 `GeneratorServerTest` / `GeneratorEngineTest` 中有覆盖，新增路由时保持相同校验。
+- 领域事件端口 `DomainEvent` / `EventPublisher` 在 `platform-api`（`platform.api` 包），`integration/message-queue` 只保留 `LoggingEventPublisher` 适配器并依赖 `platform-api`；新增业务/集成依赖时保持 `business → platform`、`integration → platform-api` 方向。
+- 所有源码包（含 application / integration / 可选模块）均带 `@NullMarked` `package-info.java`，新增包时同步补充模板与根目录文件。
+- 生成回执会记录 `files` 清单与脱敏后的 `selection`（密码/密钥/token 字段为 `***`），生成物 `.gitignore` 已忽略 `generator.config.json`；生成先写同父目录临时目录并校验，再落盘与清理。
+- 交互问答的数据源密码在真实终端通过 `System.console().readPassword()` 隐藏输入；非交互管道回退为普通读取并给出提示。
+- `--force` 清理只信任 `generator=forge-generator` 的回执，只删除当前模板树可生成的普通文件，拒绝路径穿越与符号链接；旧版回执缺少 `files` 时也按模板可生成路径兜底。写盘同样拒绝输出目录内任何符号链接组件。
+- `GeneratorServer` 的安全校验（Host / Origin / Content-Type）与 `--web` 参数互斥逻辑在 `GeneratorServerTest` / `GeneratorEngineTest` 中有覆盖，新增路由时保持相同校验；`/api/generate` 写盘由互斥锁串行化，避免并发请求争用同一输出目录。
 - 页面默认输出目录为空时由请求体 `out` 指定，不要改变成隐式的服务器工作目录相对路径。
 - 选 Redis 但本机无 Redis 时 `health` 为 DOWN 属于健康指示器行为；在生成 README 或汇报中主动说明，避免误判为缺陷。
 - 提交前 `git status` 确认没有把 `.workbuddy/memory/`、临时目录或密码选择文件带入版本库；`.gitignore` 仅放行 `.workbuddy/skills/`。

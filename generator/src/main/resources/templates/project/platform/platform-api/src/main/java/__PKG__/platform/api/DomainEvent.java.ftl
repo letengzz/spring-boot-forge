@@ -1,10 +1,10 @@
-package [=basePackage].integration.mq;
+package [=basePackage].platform.api;
 
 import java.time.Instant;
 
 /**
  * Marker contract for application events. Business layers publish these
- * without depending on a concrete broker.
+ * without depending on a concrete broker or integration module.
  */
 public interface DomainEvent {
 

@@ -5,7 +5,7 @@
     "groupId": "io.github.letengzz",
     "version": "0.0.1-SNAPSHOT",
     "javaVersion": "25",
-    "springBootVersion": "4.2.0"
+    "springBootVersion": "4.2.1"
   },
   "environmentDefaults": {
     "dev": { "admin-web": 8080, "mobile-api": 8081 },
@@ -48,7 +48,7 @@
       "label": "安全认证",
       "multiple": false,
       "default": "none",
-      "desc": "三选一：不启用 / Spring Security / Sa-Token。两者互斥，不会同时生成；分别对应 platform/platform-security 与 platform/platform-auth。",
+      "desc": "三选一：不启用 / Spring Security / Sa-Token。两者互斥，不会同时生成；分别对应 platform/platform-security 与 platform/platform-auth，默认均拒绝未认证访问（forge.security.enabled=false 可关闭）。",
       "options": [
         {
           "value": "none",
@@ -69,7 +69,7 @@
         {
           "value": "sa-token",
           "label": "Sa-Token",
-          "desc": "sa-token-spring-boot4-starter 1.46.0（官方支持 Boot 4），注解驱动，生成 platform/platform-auth",
+          "desc": "sa-token-spring-boot4-starter 1.46.0（官方支持 Boot 4），默认登录拦截与统一 401/403 信封，生成 platform/platform-auth",
           "module": "platform/platform-auth",
           "deps": [
             { "groupId": "cn.dev33", "artifactId": "sa-token-spring-boot4-starter", "version": "1.46.0" }
@@ -127,6 +127,7 @@
           "desc": "com.mybatis-flex:mybatis-flex-spring-boot4-starter:1.11.8，生成 integration/persistence-mybatis-flex",
           "module": "integration/persistence-mybatis-flex",
           "deps": [
+            { "groupId": "org.springframework.boot", "artifactId": "spring-boot-starter-jdbc" },
             { "groupId": "com.mybatis-flex", "artifactId": "mybatis-flex-spring-boot4-starter", "version": "1.11.8" },
             { "groupId": "com.h2database", "artifactId": "h2", "scope": "runtime" }
           ]
@@ -153,9 +154,9 @@
         {
           "value": "openapi",
           "label": "OpenAPI 文档",
-          "desc": "springdoc-openapi-starter-webmvc-ui:3.1.1（2.x 不兼容 Boot 4）",
+          "desc": "springdoc-openapi-starter-webmvc-ui:3.3.0（面向 Boot 4.2）",
           "appDeps": [
-            { "groupId": "org.springdoc", "artifactId": "springdoc-openapi-starter-webmvc-ui", "version": "3.1.1" }
+            { "groupId": "org.springdoc", "artifactId": "springdoc-openapi-starter-webmvc-ui", "version": "3.3.0" }
           ]
         },
         {

@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.locks.ReentrantLock;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -49,6 +50,8 @@ public final class GeneratorServer implements AutoCloseable {
     private final ExecutorService executor;
     private final Options options;
     private final byte[] page;
+    /** Serializes writes so two concurrent /api/generate calls cannot race on one output directory. */
+    private final ReentrantLock generateLock = new ReentrantLock();
 
     private GeneratorServer(HttpServer server, ExecutorService executor, Options options, byte[] page) {
         this.server = server;
@@ -60,7 +63,7 @@ public final class GeneratorServer implements AutoCloseable {
     public static GeneratorServer start(Options options, int port) throws IOException {
         HttpServer server;
         try {
-            server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
+            server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 0);
         } catch (BindException exception) {
             throw new IOException("端口 " + port + " 已被占用，请用 --port 指定其他端口", exception);
         }
@@ -116,6 +119,9 @@ public final class GeneratorServer implements AutoCloseable {
             return;
         }
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        exchange.getResponseHeaders().set("Content-Security-Policy",
+                "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+                        + "img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
         respond(exchange, 200, "text/html; charset=utf-8", page);
     }
 
@@ -159,7 +165,8 @@ public final class GeneratorServer implements AutoCloseable {
         } catch (IllegalArgumentException exception) {
             respondJson(exchange, 400, error(exception.getMessage()));
         } catch (Exception exception) {
-            respondJson(exchange, 500, error("服务端错误：" + exception.getMessage()));
+            logServerError(exception);
+            respondJson(exchange, 500, error("服务端错误，请查看生成器控制台日志"));
         }
     }
 
@@ -190,12 +197,19 @@ public final class GeneratorServer implements AutoCloseable {
             String outText = body.get("out") instanceof String text ? text.trim() : "";
             Path out = outText.isEmpty() ? Path.of(project.name()) : Path.of(outText);
             boolean force = Boolean.TRUE.equals(body.get("force"));
-            GenerateResult result = GeneratorEngine.generate(project, options, selection, out, force, false);
+            GenerateResult result;
+            generateLock.lock();
+            try {
+                result = GeneratorEngine.generate(project, options, selection, out, force, false);
+            } finally {
+                generateLock.unlock();
+            }
             respondJson(exchange, result.ok() ? 200 : 400, resultMap(result));
         } catch (IllegalArgumentException exception) {
             respondJson(exchange, 400, error(exception.getMessage()));
         } catch (Exception exception) {
-            respondJson(exchange, 500, error("服务端错误：" + exception.getMessage()));
+            logServerError(exception);
+            respondJson(exchange, 500, error("服务端错误，请查看生成器控制台日志"));
         }
     }
 
@@ -224,12 +238,42 @@ public final class GeneratorServer implements AutoCloseable {
     /** POST bodies must be JSON so browsers cannot send them as a simple cross-site request. */
     private boolean rejectNonJson(HttpExchange exchange) throws IOException {
         String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
-        if (contentType == null
-                || !contentType.trim().toLowerCase(Locale.ROOT).startsWith("application/json")) {
+        if (!isJsonContentType(contentType)) {
             respondJson(exchange, 415, error("Content-Type 必须是 application/json"));
             return true;
         }
         return false;
+    }
+
+    /** Accept exactly application/json with optional parameters (charset, etc.). */
+    private static boolean isJsonContentType(String contentType) {
+        if (contentType == null) {
+            return false;
+        }
+        String[] parts = contentType.split(";");
+        if (!"application/json".equals(parts[0].trim().toLowerCase(Locale.ROOT))) {
+            return false;
+        }
+        for (int i = 1; i < parts.length; i++) {
+            String parameter = parts[i].trim();
+            if (parameter.isEmpty()) {
+                continue;
+            }
+            int equals = parameter.indexOf('=');
+            if (equals <= 0 || equals == parameter.length() - 1) {
+                return false;
+            }
+            String name = parameter.substring(0, equals).trim();
+            if (name.isEmpty() || !name.matches("[A-Za-z0-9!#$%&'*+.^_`|~-]+")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void logServerError(Exception exception) {
+        System.err.println("[forge-generator] 服务端错误：" + exception.getClass().getSimpleName()
+                + (exception.getMessage() == null ? "" : " - " + exception.getMessage()));
     }
 
     private static boolean isAllowedOrigin(String origin, int port) {
@@ -389,6 +433,8 @@ public final class GeneratorServer implements AutoCloseable {
             throws IOException {
         exchange.getResponseHeaders().set("Content-Type", contentType);
         exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+        exchange.getResponseHeaders().set("X-Frame-Options", "DENY");
+        exchange.getResponseHeaders().set("Referrer-Policy", "no-referrer");
         exchange.sendResponseHeaders(status, body.length);
         try (OutputStream out = exchange.getResponseBody()) {
             out.write(body);

@@ -12,9 +12,13 @@
 
     <artifactId>message-queue</artifactId>
     <name>message-queue</name>
-    <description>外部集成：领域事件发布抽象，默认日志实现，可替换为 MQ 适配器</description>
+    <description>外部集成：实现 platform-api 事件发布端口的默认日志适配器，可替换为 MQ 适配器</description>
 
     <dependencies>
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>platform-api</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework</groupId>
             <artifactId>spring-context</artifactId>

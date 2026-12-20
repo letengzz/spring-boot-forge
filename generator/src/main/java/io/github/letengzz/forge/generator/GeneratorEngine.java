@@ -1,7 +1,9 @@
 package io.github.letengzz.forge.generator;
 
+import freemarker.core.TemplateClassResolver;
 import freemarker.template.Configuration;
 import freemarker.template.Template;
+import freemarker.template.TemplateException;
 import freemarker.template.TemplateExceptionHandler;
 import io.github.letengzz.forge.generator.GeneratorModel.DataSource;
 import io.github.letengzz.forge.generator.GeneratorModel.Dep;
@@ -23,13 +25,16 @@ import java.net.URL;
 import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -59,6 +64,7 @@ public final class GeneratorEngine {
     private static final String TEMPLATE_ROOT = "templates/";
     private static final String PACKAGE_PLACEHOLDER = "__PKG__";
     private static final String RECEIPT_FILE = "generator.config.json";
+    private static final String STAGING_PREFIX = ".forge-stage-";
     private static final List<String> APP_NAMES = List.of("admin-web", "mobile-api");
     private static final List<String> LAYERS = List.of("platform", "business", "integration", "application");
     private static final Set<String> PROJECT_FIELDS = Set.of(
@@ -298,7 +304,7 @@ public final class GeneratorEngine {
     public static Project resolveProject(
             Options options, Map<String, Object> rawSelection, Map<String, String> overrides) {
         ProjectDefaults defaults = options.projectDefaults() == null
-                ? new ProjectDefaults("forge", "io.github.letengzz", "0.0.1-SNAPSHOT", "25", "4.2.0")
+                ? new ProjectDefaults("forge", "io.github.letengzz", "0.0.1-SNAPSHOT", "25", "4.2.1")
                 : options.projectDefaults();
         String name = defaults.name();
         String groupId = defaults.groupId();
@@ -642,10 +648,29 @@ public final class GeneratorEngine {
     }
 
     private static Entry entry(String template, String relativeOutput, String pkgPath) {
+        if (relativeOutput == null || relativeOutput.isBlank()) {
+            throw new IllegalStateException("模板输出路径为空：" + template);
+        }
+        if (relativeOutput.startsWith("/") || relativeOutput.startsWith("\\")
+                || relativeOutput.contains("\\")) {
+            throw new IllegalStateException("模板输出路径非法：" + relativeOutput);
+        }
         boolean rendered = relativeOutput.endsWith(".ftl");
         String output = rendered ? relativeOutput.substring(0, relativeOutput.length() - 4) : relativeOutput;
         output = output.replace(PACKAGE_PLACEHOLDER, pkgPath);
+        validateRelativeOutput(output, template);
         return new Entry(template, output, rendered);
+    }
+
+    private static void validateRelativeOutput(String output, String template) {
+        if (output.isBlank() || output.startsWith("/") || output.contains("\\")) {
+            throw new IllegalStateException("模板输出路径非法：" + output + "（模板 " + template + "）");
+        }
+        for (String segment : output.split("/", -1)) {
+            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
+                throw new IllegalStateException("模板输出路径非法：" + output + "（模板 " + template + "）");
+            }
+        }
     }
 
     /**
@@ -730,6 +755,10 @@ public final class GeneratorEngine {
         configuration.setTemplateExceptionHandler(TemplateExceptionHandler.RETHROW_HANDLER);
         configuration.setLogTemplateExceptions(false);
         configuration.setWrapUncheckedExceptions(true);
+        // Templates never need to instantiate classes, call ?api or resolve localized files.
+        configuration.setNewBuiltinClassResolver(TemplateClassResolver.ALLOWS_NOTHING_RESOLVER);
+        configuration.setAPIBuiltinEnabled(false);
+        configuration.setLocalizedLookup(false);
         return configuration;
     }
 
@@ -769,8 +798,13 @@ public final class GeneratorEngine {
                 return new GenerateResult(true, project, plan, steps, null, out, files);
             }
 
-            if (Files.exists(out)) {
-                if (!Files.isDirectory(out)) {
+            Path absoluteOut = out.toAbsolutePath().normalize();
+            if (Files.exists(out, LinkOption.NOFOLLOW_LINKS)) {
+                if (Files.isSymbolicLink(out)) {
+                    return new GenerateResult(false, project, plan, steps,
+                            "输出路径不能是符号链接：" + out, out, files);
+                }
+                if (!Files.isDirectory(out, LinkOption.NOFOLLOW_LINKS)) {
                     return new GenerateResult(false, project, plan, steps,
                             "输出路径不是目录：" + out, out, files);
                 }
@@ -783,121 +817,275 @@ public final class GeneratorEngine {
                             "输出目录非空：" + out + "（使用 --force 覆盖，或换一个目录）", out, files);
                 }
             }
-            Files.createDirectories(out);
-            Set<String> keep = new LinkedHashSet<>(seen);
-            keep.add(RECEIPT_FILE);
-            int removed = cleanupStale(out, keep);
-            if (removed > 0) {
-                steps.add("清理上次生成、本次不再需要的文件：" + removed + " 个");
-            }
-
-            Map<String, Object> context = context(project, options, plan);
-            Configuration configuration = freeMarker();
-            int rendered = 0;
-            int copied = 0;
-            for (Entry entry : entries) {
-                Path destination = out.resolve(entry.output());
-                if (destination.getParent() != null) {
-                    Files.createDirectories(destination.getParent());
-                }
-                if (entry.rendered()) {
-                    Template template = configuration.getTemplate(entry.template());
-                    StringWriter writer = new StringWriter();
-                    template.process(context, writer);
-                    Files.writeString(destination, writer.toString(), StandardCharsets.UTF_8);
-                    rendered++;
-                } else {
-                    try (InputStream in = GeneratorEngine.class.getClassLoader()
-                            .getResourceAsStream(TEMPLATE_ROOT + entry.template())) {
-                        if (in == null) {
-                            throw new IOException("模板资源缺失：" + entry.template());
-                        }
-                        Files.copy(in, destination, StandardCopyOption.REPLACE_EXISTING);
-                    }
-                    copied++;
-                }
-            }
-            steps.add("输出目录：" + out.toAbsolutePath().normalize());
-            steps.add("渲染模板：" + rendered + " 个，静态复制：" + copied + " 个");
-
-            Files.writeString(out.resolve(RECEIPT_FILE),
-                    MAPPER.writerWithDefaultPrettyPrinter()
-                            .writeValueAsString(receipt(project, options, plan, files)),
-                    StandardCharsets.UTF_8);
-            steps.add("写入生成回执：" + RECEIPT_FILE);
-
-            List<String> problems = verify(out, project, plan);
-            if (!problems.isEmpty()) {
+            Path parent = absoluteOut.getParent();
+            if (parent == null) {
                 return new GenerateResult(false, project, plan, steps,
-                        String.join("；", problems), out, files);
+                        "输出目录非法：" + out, out, files);
             }
-            steps.add("校验通过：根 POM、分组 POM、应用依赖、模块目录、基础配置与回执");
-            return new GenerateResult(true, project, plan, steps, null, out, files);
+            Files.createDirectories(parent);
+            Path staging = Files.createTempDirectory(parent, STAGING_PREFIX);
+            try {
+                Map<String, Object> context = context(project, options, plan);
+                Configuration configuration = freeMarker();
+                int rendered = 0;
+                int copied = 0;
+                for (Entry entry : entries) {
+                    renderEntry(staging, entry, context, configuration);
+                    if (entry.rendered()) {
+                        rendered++;
+                    } else {
+                        copied++;
+                    }
+                }
+                Files.writeString(staging.resolve(RECEIPT_FILE),
+                        MAPPER.writerWithDefaultPrettyPrinter()
+                                .writeValueAsString(receipt(project, options, plan, files)),
+                        StandardCharsets.UTF_8);
+
+                List<String> stagedProblems = verify(staging, project, plan);
+                if (!stagedProblems.isEmpty()) {
+                    return new GenerateResult(false, project, plan, steps,
+                            String.join("；", stagedProblems), out, files);
+                }
+
+                if (!Files.exists(absoluteOut, LinkOption.NOFOLLOW_LINKS)) {
+                    Files.createDirectories(absoluteOut);
+                } else if (Files.isSymbolicLink(absoluteOut)
+                        || !Files.isDirectory(absoluteOut, LinkOption.NOFOLLOW_LINKS)) {
+                    return new GenerateResult(false, project, plan, steps,
+                            "输出路径不是安全的目录：" + out, out, files);
+                }
+                for (Entry entry : entries) {
+                    ensureSafeTarget(absoluteOut, entry.output());
+                    Path destination = absoluteOut.resolve(entry.output());
+                    if (destination.getParent() != null) {
+                        Files.createDirectories(destination.getParent());
+                    }
+                    Files.copy(staging.resolve(entry.output()), destination,
+                            StandardCopyOption.REPLACE_EXISTING);
+                    applyExecutable(entry.output(), destination);
+                }
+                // Clean up using the previous receipt before replacing it with the new one.
+                Set<String> keep = new HashSet<>(seen);
+                keep.add(RECEIPT_FILE);
+                int removed = cleanupStale(absoluteOut, keep, project, options);
+                if (removed > 0) {
+                    steps.add("清理上次生成、本次不再需要的文件：" + removed + " 个");
+                }
+                ensureSafeTarget(absoluteOut, RECEIPT_FILE);
+                Files.copy(staging.resolve(RECEIPT_FILE), absoluteOut.resolve(RECEIPT_FILE),
+                        StandardCopyOption.REPLACE_EXISTING);
+                steps.add("输出目录：" + absoluteOut);
+                steps.add("渲染模板：" + rendered + " 个，静态复制：" + copied + " 个");
+                steps.add("写入生成回执：" + RECEIPT_FILE);
+
+                List<String> problems = verify(absoluteOut, project, plan);
+                if (!problems.isEmpty()) {
+                    return new GenerateResult(false, project, plan, steps,
+                            String.join("；", problems), out, files);
+                }
+                steps.add("校验通过：根 POM、分组 POM、应用依赖、模块目录、基础配置与回执");
+                return new GenerateResult(true, project, plan, steps, null, out, files);
+            } finally {
+                deleteTree(staging);
+            }
         } catch (Exception exception) {
             return new GenerateResult(false, null, null, List.of(), exception.getMessage(), out, List.of());
         }
     }
 
+    private static void renderEntry(
+            Path root, Entry entry, Map<String, Object> context, Configuration configuration)
+            throws IOException, TemplateException {
+        ensureSafeTarget(root, entry.output());
+        Path destination = root.resolve(entry.output());
+        if (destination.getParent() != null) {
+            Files.createDirectories(destination.getParent());
+        }
+        if (entry.rendered()) {
+            Template template = configuration.getTemplate(entry.template());
+            StringWriter writer = new StringWriter();
+            template.process(context, writer);
+            Files.writeString(destination, writer.toString(), StandardCharsets.UTF_8);
+        } else {
+            try (InputStream in = GeneratorEngine.class.getClassLoader()
+                    .getResourceAsStream(TEMPLATE_ROOT + entry.template())) {
+                if (in == null) {
+                    throw new IOException("模板资源缺失：" + entry.template());
+                }
+                Files.copy(in, destination, StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        applyExecutable(entry.output(), destination);
+    }
+
+    private static void applyExecutable(String relative, Path target) throws IOException {
+        if (!"mvnw".equals(relative)) {
+            return;
+        }
+        try {
+            Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("rwxr-xr-x"));
+        } catch (UnsupportedOperationException ignored) {
+            // Non-POSIX file systems have no executable bit to set.
+        }
+    }
+
+    private static void ensureSafeTarget(Path root, String relative) throws IOException {
+        if (!isSafeRelative(relative)) {
+            throw new IOException("非法输出路径：" + relative);
+        }
+        Path resolved = root.resolve(relative).normalize();
+        if (!resolved.startsWith(root) || resolved.equals(root)) {
+            throw new IOException("输出路径越界：" + relative);
+        }
+        Path current = root;
+        String[] segments = relative.split("/");
+        for (int i = 0; i < segments.length; i++) {
+            current = current.resolve(segments[i]);
+            if (Files.isSymbolicLink(current)) {
+                throw new IOException("拒绝通过符号链接写入：" + relative);
+            }
+            boolean last = i == segments.length - 1;
+            if (!last && Files.exists(current, LinkOption.NOFOLLOW_LINKS)
+                    && !Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("输出路径父级不是目录：" + relative);
+            }
+        }
+    }
+
+    private static boolean isSafeRelative(String relative) {
+        if (relative == null || relative.isBlank() || relative.startsWith("/")
+                || relative.contains("\\")) {
+            return false;
+        }
+        for (String segment : relative.split("/", -1)) {
+            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void deleteTree(Path root) {
+        if (root == null || !Files.exists(root, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        try (Stream<Path> stream = Files.walk(root)) {
+            for (Path path : stream.sorted(Comparator.reverseOrder()).toList()) {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ignored) {
+                    // Best-effort cleanup of our private staging directory.
+                }
+            }
+        } catch (IOException ignored) {
+            // Best-effort cleanup of our private staging directory.
+        }
+    }
+
     /**
      * Remove files written by a previous generation that are not part of the
-     * current output. Only runs when the output directory carries a generator
-     * receipt, so an unknown pre-existing directory is never touched. Older
-     * receipts without a {@code files} list fall back to the generator-owned
-     * roots and root files.
+     * current output. Only runs when the output directory carries a valid
+     * generator receipt. Cleanup is restricted to paths that the current
+     * template tree can produce, never follows symbolic links and ignores
+     * forged or malformed receipts.
      */
-    private static int cleanupStale(Path out, Set<String> currentFiles) throws IOException {
+    private static int cleanupStale(
+            Path out, Set<String> currentFiles, Project project, Options options) throws IOException {
         Path receiptPath = out.resolve(RECEIPT_FILE);
-        if (!Files.isRegularFile(receiptPath)) {
+        if (!Files.isRegularFile(receiptPath, LinkOption.NOFOLLOW_LINKS)
+                || Files.isSymbolicLink(receiptPath)) {
             return 0;
         }
-        Path root = out.toAbsolutePath().normalize();
+        Map<?, ?> receipt;
+        try {
+            receipt = MAPPER.readValue(Files.readString(receiptPath, StandardCharsets.UTF_8), Map.class);
+        } catch (RuntimeException exception) {
+            return 0;
+        }
+        if (!"forge-generator".equals(receipt.get("generator"))) {
+            return 0;
+        }
+        Set<String> known = knownOutputs(project, options);
+        Set<String> previous = new LinkedHashSet<>();
+        Object listed = receipt.get("files");
+        if (listed instanceof List<?> list) {
+            for (Object item : list) {
+                if (item instanceof String path && isSafeRelative(path)) {
+                    previous.add(path);
+                }
+            }
+        } else {
+            // Legacy receipts did not record files: only consider paths that
+            // the current template tree is able to generate.
+            previous.addAll(known);
+        }
         int removed = 0;
-        for (String relative : previousFiles(out, receiptPath)) {
-            if (currentFiles.contains(relative)) {
+        for (String relative : previous) {
+            if (currentFiles.contains(relative) || !known.contains(relative)
+                    || !isSafeRelative(relative)) {
                 continue;
             }
-            Path target = root.resolve(relative).normalize();
-            if (!target.startsWith(root) || target.equals(root)) {
+            Path target = safeExistingPath(out, relative);
+            if (target == null) {
                 continue;
             }
-            if (Files.deleteIfExists(target)) {
+            if (Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS) && Files.deleteIfExists(target)) {
                 removed++;
-                pruneEmptyParents(target.getParent(), root);
+                pruneEmptyParents(target.getParent(), out);
             }
         }
         return removed;
     }
 
-    private static Set<String> previousFiles(Path out, Path receiptPath) throws IOException {
-        Set<String> previous = new LinkedHashSet<>();
-        Map<?, ?> receipt = MAPPER.readValue(
-                Files.readString(receiptPath, StandardCharsets.UTF_8), Map.class);
-        Object listed = receipt.get("files");
-        if (listed instanceof List<?> list) {
-            for (Object item : list) {
-                if (item instanceof String path) {
-                    previous.add(path);
-                }
-            }
-        } else {
-            try (Stream<Path> stream = Files.walk(out)) {
-                stream.filter(Files::isRegularFile).forEach(path -> {
-                    String relative = out.relativize(path).toString().replace('\\', '/');
-                    int slash = relative.indexOf('/');
-                    String head = slash < 0 ? relative : relative.substring(0, slash);
-                    if (OWNED_ROOTS.contains(head)
-                            || (slash < 0 && OWNED_ROOT_FILES.contains(head))) {
-                        previous.add(relative);
-                    }
-                });
+    private static Path safeExistingPath(Path root, String relative) {
+        Path resolved = root.resolve(relative).normalize();
+        if (!resolved.startsWith(root) || resolved.equals(root)) {
+            return null;
+        }
+        Path current = root;
+        for (String segment : relative.split("/")) {
+            current = current.resolve(segment);
+            if (Files.isSymbolicLink(current)) {
+                return null;
             }
         }
-        return previous;
+        return resolved;
+    }
+
+    /** Every output path the current template tree can produce for this project. */
+    private static Set<String> knownOutputs(Project project, Options options) throws IOException {
+        String pkgPath = project.basePackage().replace('.', '/');
+        Set<String> outputs = new LinkedHashSet<>();
+        addKnownOutputs(outputs, "project/", "", pkgPath);
+        addKnownOutputs(outputs, "wrapper/", "", pkgPath);
+        for (Group group : options.groups()) {
+            for (Option option : group.options()) {
+                if (option.module() != null && !option.module().isBlank()) {
+                    addKnownOutputs(outputs, "modules/" + option.module() + "/",
+                            option.module() + "/", pkgPath);
+                }
+                if ("foundation".equals(group.key())) {
+                    addKnownOutputs(outputs, "foundations/" + option.value() + "/", "", pkgPath);
+                }
+            }
+        }
+        return outputs;
+    }
+
+    private static void addKnownOutputs(
+            Set<String> outputs, String prefix, String outputPrefix, String pkgPath) throws IOException {
+        for (String relative : listTemplates(prefix)) {
+            outputs.add(entry(prefix + relative, outputPrefix + relative, pkgPath).output());
+        }
     }
 
     private static void pruneEmptyParents(Path dir, Path root) throws IOException {
         Path current = dir;
         while (current != null && !current.equals(root) && current.startsWith(root)) {
+            if (Files.isSymbolicLink(current) || !Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)) {
+                return;
+            }
             try (Stream<Path> entries = Files.list(current)) {
                 if (entries.findAny().isPresent()) {
                     return;
@@ -922,12 +1110,37 @@ public final class GeneratorEngine {
         projectMap.put("javaVersion", project.javaVersion());
         projectMap.put("springBootVersion", project.springBootVersion());
         receipt.put("project", projectMap);
-        receipt.put("selection", plan.selection());
+        receipt.put("selection", maskSecrets(plan.selection()));
         receipt.put("modules", plan.modules());
         receipt.put("foundation", plan.foundationOptions());
         receipt.put("ruleHits", ruleHits(plan.ruleHits()));
         receipt.put("files", files);
         return receipt;
+    }
+
+    /** Never persist datasource passwords or other secrets into the receipt. */
+    private static Object maskSecrets(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> copy = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                String key = String.valueOf(entry.getKey());
+                String lower = key.toLowerCase(java.util.Locale.ROOT);
+                if (lower.contains("password") || lower.contains("secret") || lower.contains("token")) {
+                    copy.put(key, "***");
+                } else {
+                    copy.put(key, maskSecrets(entry.getValue()));
+                }
+            }
+            return copy;
+        }
+        if (value instanceof List<?> list) {
+            List<Object> copy = new ArrayList<>();
+            for (Object item : list) {
+                copy.add(maskSecrets(item));
+            }
+            return copy;
+        }
+        return value;
     }
 
     /** Post-generation assertions over the rendered project. */
@@ -1010,8 +1223,34 @@ public final class GeneratorEngine {
                 problems.add("OpenAPI 配置缺失");
             }
         }
-        if (!Files.isRegularFile(out.resolve(RECEIPT_FILE))) {
+        if (foundations.contains("structured-logging")) {
+            for (String app : APP_NAMES) {
+                Path yml = out.resolve("application/" + app + "/src/main/resources/application.yml");
+                String text = Files.isRegularFile(yml) ? Files.readString(yml) : "";
+                if (!text.contains("format:") || !text.contains("console: ecs")) {
+                    problems.add("结构化日志配置缺失：" + app);
+                }
+            }
+        }
+        Path receiptFile = out.resolve(RECEIPT_FILE);
+        if (!Files.isRegularFile(receiptFile, LinkOption.NOFOLLOW_LINKS)) {
             problems.add("生成回执缺失：" + RECEIPT_FILE);
+        } else {
+            try {
+                Map<?, ?> receiptData = MAPPER.readValue(
+                        Files.readString(receiptFile, StandardCharsets.UTF_8), Map.class);
+                if (!"forge-generator".equals(receiptData.get("generator"))) {
+                    problems.add("生成回执 generator 字段异常");
+                }
+                List<String> expectedFiles = collectEntries(project, plan).stream()
+                        .map(Entry::output).toList();
+                Object listedFiles = receiptData.get("files");
+                if (!(listedFiles instanceof List<?> actual) || !actual.equals(expectedFiles)) {
+                    problems.add("生成回执 files 与本次输出不一致");
+                }
+            } catch (RuntimeException exception) {
+                problems.add("生成回执不是合法 JSON");
+            }
         }
         for (Entry entry : collectEntries(project, plan)) {
             if (!entry.rendered()) {
